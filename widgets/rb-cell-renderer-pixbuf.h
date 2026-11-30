@@ -40,14 +40,23 @@ typedef struct _RBCellRendererPixbufClass RBCellRendererPixbufClass;
 
 struct _RBCellRendererPixbuf
 {
+#if GTK_MAJOR_VERSION >= 4
+  GtkCellRenderer parent;
+  GtkCellRenderer *icon_renderer;
+#else
   GtkCellRendererPixbuf parent;
+#endif
 };
 
 struct _RBCellRendererPixbufClass
 {
+#if GTK_MAJOR_VERSION >= 4
+  GtkCellRendererClass parent_class;
+#else
   GtkCellRendererPixbufClass parent_class;
+#endif
 
-  void (*pixbuf_clicked) (RBCellRendererPixbuf *renderer, GtkTreePath *path);
+  void (*pixbuf_clicked) (RBCellRendererPixbuf *renderer, const char *path);
 };
 
 GType            rb_cell_renderer_pixbuf_get_type (void);

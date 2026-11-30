@@ -54,6 +54,15 @@ struct _RBDisplayPage
 	RBDisplayPagePrivate *priv;
 };
 
+#if GTK_MAJOR_VERSION >= 4
+typedef struct {
+	const char *format;
+	const char *text;
+} RBDisplayPageDrop;
+#else
+typedef GtkSelectionData RBDisplayPageDrop;
+#endif
+
 struct _RBDisplayPageClass
 {
 	GtkBoxClass parent_class;
@@ -71,7 +80,7 @@ struct _RBDisplayPageClass
 	GtkWidget *(*get_config_widget)	(RBDisplayPage *page, RBShellPreferences *prefs);
 
 	void	(*get_status)		(RBDisplayPage *page, char **text, gboolean *busy);
-	gboolean (*receive_drag)	(RBDisplayPage *page, GtkSelectionData *data);
+	gboolean (*receive_drag)	(RBDisplayPage *page, RBDisplayPageDrop *data);
 	void	(*delete_thyself)	(RBDisplayPage *page);
 
 	gboolean (*can_remove)		(RBDisplayPage *page);
@@ -80,7 +89,10 @@ struct _RBDisplayPageClass
 
 GType		rb_display_page_get_type		(void);
 
-gboolean	rb_display_page_receive_drag		(RBDisplayPage *page, GtkSelectionData *data);
+gboolean	rb_display_page_receive_drag		(RBDisplayPage *page, RBDisplayPageDrop *data);
+
+const char *rb_display_page_drop_get_text (RBDisplayPageDrop *data);
+gboolean rb_display_page_drop_has_format (RBDisplayPageDrop *data, const char *format);
 
 gboolean	rb_display_page_selectable		(RBDisplayPage *page);
 void		rb_display_page_selected		(RBDisplayPage *page);

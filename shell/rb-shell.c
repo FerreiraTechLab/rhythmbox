@@ -613,7 +613,7 @@ construct_widgets (RBShell *shell)
 	context = gtk_widget_get_style_context (shell->priv->paned);
 	gtk_style_context_add_class (context, "sidebar-paned");
 	shell->priv->right_paned = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
-	gtk_widget_show_all (shell->priv->right_paned);
+	gtk_widget_show (shell->priv->right_paned);
 	g_signal_connect_object (G_OBJECT (shell->priv->right_paned),
 				 "size-allocate",
 				 G_CALLBACK (paned_size_allocate_cb),
@@ -629,10 +629,7 @@ construct_widgets (RBShell *shell)
 		gtk_paned_pack2 (GTK_PANED (shell->priv->queue_paned),
 				 shell->priv->queue_sidebar,
 				 TRUE, TRUE);
-		gtk_container_child_set (GTK_CONTAINER (shell->priv->queue_paned),
-					 GTK_WIDGET (shell->priv->display_page_tree),
-					 "resize", FALSE,
-					 NULL);
+		gtk_widget_show (shell->priv->queue_paned);
 
 		gtk_box_pack_start (GTK_BOX (vbox2),
 				    shell->priv->notebook,
@@ -654,6 +651,7 @@ construct_widgets (RBShell *shell)
 		gtk_box_pack_start (shell->priv->sidebar_container,
 				    shell->priv->queue_paned,
 				    TRUE, TRUE, 0);
+		gtk_widget_show (GTK_WIDGET (shell->priv->sidebar_container));
 		gtk_paned_pack1 (GTK_PANED (shell->priv->paned),
 				 GTK_WIDGET (shell->priv->sidebar_container),
 				 FALSE, TRUE);
@@ -670,11 +668,11 @@ construct_widgets (RBShell *shell)
 	gtk_widget_show (shell->priv->paned);
 
 	shell->priv->main_vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-	gtk_container_set_border_width (GTK_CONTAINER (shell->priv->main_vbox), 0);
 
 	gtk_box_pack_start (GTK_BOX (shell->priv->main_vbox), GTK_WIDGET (shell->priv->top_container), FALSE, TRUE, 0);
+	gtk_widget_show (GTK_WIDGET (shell->priv->top_container));
 	gtk_box_pack_start (GTK_BOX (shell->priv->main_vbox), shell->priv->paned, TRUE, TRUE, 0);
-	gtk_widget_show_all (shell->priv->main_vbox);
+	gtk_widget_show (shell->priv->main_vbox);
 
 	gtk_container_add (GTK_CONTAINER (win), shell->priv->main_vbox);
 

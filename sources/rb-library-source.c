@@ -84,7 +84,7 @@ static void rb_library_source_dispose (GObject *object);
 static void rb_library_source_finalize (GObject *object);
 
 static GtkWidget *impl_get_config_widget (RBDisplayPage *source, RBShellPreferences *prefs);
-static gboolean impl_receive_drag (RBDisplayPage *source, GtkSelectionData *data);
+static gboolean impl_receive_drag (RBDisplayPage *source, RBDisplayPageDrop *data);
 
 static gboolean impl_can_paste (RBSource *asource);
 static RBTrackTransferBatch *impl_paste (RBSource *source, GList *entries);
@@ -704,7 +704,7 @@ rb_library_source_library_location_cb (GtkEntry *entry,
 }
 
 static gboolean
-impl_receive_drag (RBDisplayPage *asource, GtkSelectionData *data)
+impl_receive_drag (RBDisplayPage *asource, RBDisplayPageDrop *data)
 {
 	RBLibrarySource *source = RB_LIBRARY_SOURCE (asource);
 	GList *list, *i;
@@ -712,8 +712,8 @@ impl_receive_drag (RBDisplayPage *asource, GtkSelectionData *data)
 	gboolean is_id;
 
 	rb_debug ("parsing uri list");
-	list = rb_uri_list_parse ((const char *) gtk_selection_data_get_data (data));
-	is_id = (gtk_selection_data_get_data_type (data) == gdk_atom_intern ("application/x-rhythmbox-entry", TRUE));
+	list = rb_uri_list_parse (rb_display_page_drop_get_text (data));
+	is_id = (rb_display_page_drop_has_format (data, "application/x-rhythmbox-entry"));
 
 	for (i = list; i != NULL; i = g_list_next (i)) {
 		if (i->data != NULL) {

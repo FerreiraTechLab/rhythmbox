@@ -83,7 +83,9 @@
 #include <gio/gio.h>
 #include <glib.h>
 
+#if GTK_MAJOR_VERSION < 4
 #include "rb-tree-dnd.h"
+#endif
 #include "rb-entry-view.h"
 #include "rb-dialog.h"
 #include "rb-debug.h"
@@ -97,10 +99,13 @@
 #include "rb-cut-and-paste-code.h"
 #include "nautilus-floating-bar.h"
 
+#if GTK_MAJOR_VERSION < 4
 static const GtkTargetEntry rb_entry_view_drag_types[] = {
 	{ "application/x-rhythmbox-entry", 0, 0 },
 	{ "text/uri-list", 0, 1 }
 };
+
+#endif
 
 struct RBEntryViewColumnSortData
 {
@@ -130,7 +135,11 @@ static void rb_entry_view_get_property (GObject *object,
 				       GParamSpec *pspec);
 static void rb_entry_view_selection_changed_cb (GtkTreeSelection *selection,
 				               RBEntryView *view);
+#if GTK_MAJOR_VERSION >= 4
+static gboolean rb_entry_view_grab_focus (GtkWidget *widget);
+#else
 static void rb_entry_view_grab_focus (GtkWidget *widget);
+#endif
 static void rb_entry_view_row_activated_cb (GtkTreeView *treeview,
 			                   GtkTreePath *path,
 			                   GtkTreeViewColumn *column,
@@ -157,11 +166,14 @@ static void rb_entry_view_pixbuf_clicked_cb (RBEntryView *view,
 					     RBCellRendererPixbuf *cellpixbuf);
 static void rb_entry_view_playing_column_clicked_cb (GtkTreeViewColumn *column,
 						     RBEntryView *view);
+static void rb_entry_view_pointer_popup (GtkTreeView *treeview, int x, int y, RBEntryView *view);
+#if GTK_MAJOR_VERSION < 4
 static gboolean rb_entry_view_button_press_cb (GtkTreeView *treeview,
 					      GdkEventButton *event,
 					      RBEntryView *view);
 static gboolean rb_entry_view_popup_menu_cb (GtkTreeView *treeview,
 					     RBEntryView *view);
+#endif
 static void rb_entry_view_entry_is_visible (RBEntryView *view, RhythmDBEntry *entry,
 					    gboolean *realized, gboolean *visible,
 					    GtkTreeIter *iter);
@@ -1568,7 +1580,11 @@ rb_entry_view_append_column (RBEntryView *view,
 		propid = RHYTHMDB_PROP_RATING;
 		sort_func = (GCompareDataFunc) rhythmdb_query_model_double_ceiling_sort_func;
 
+#if GTK_MAJOR_VERSION >= 4
+		column_width = 16;
+#else
 		gtk_icon_size_lookup (GTK_ICON_SIZE_MENU, &column_width, NULL);
+#endif
 		column_width = column_width * 5 + 5;
 		resizable = FALSE;
 		title = _("Rating");
@@ -1832,6 +1848,254 @@ rb_entry_view_set_columns_clickable (RBEntryView *view,
 	g_list_free (columns);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+#define ENTRY_DRAG_MODEL "rb-entry-drag-model"
+#define ENTRY_DRAG_ROWS "rb-entry-drag-rows"
+#define ENTRY_DRAG_REORDERED "rb-entry-drag-reordered"
+
+static void
+free_drag_rows (gpointer data)
+{
+	g_list_free_full (data, (GDestroyNotify) gtk_tree_row_reference_free);
+}
+
+static GdkContentProvider *
+entry_drag_prepare (GtkDragSource *source, double x, double y, RBEntryView *view)
+{
+	GtkTreeView *tree = GTK_TREE_VIEW (view->priv->treeview);
+	GtkTreeModel *model;
+	GtkTreePath *anchor = NULL;
+	int bin_x, bin_y;
+	GList *paths;
+	GList *rows = NULL;
+	GList *iter;
+	GdkContentProvider *providers[3];
+	GdkContentProvider *content;
+	GBytes *ids;
+	GBytes *uris;
+
+	gtk_tree_view_convert_widget_to_bin_window_coords (tree, x, y, &bin_x, &bin_y);
+	if (!gtk_tree_view_get_path_at_pos (tree, bin_x, bin_y, &anchor, NULL, NULL, NULL))
+		return NULL;
+
+	if (gtk_tree_selection_path_is_selected (view->priv->selection, anchor)) {
+		paths = gtk_tree_selection_get_selected_rows (view->priv->selection, &model);
+		gtk_tree_path_free (anchor);
+	} else {
+		model = gtk_tree_view_get_model (tree);
+		paths = g_list_prepend (NULL, anchor);
+	}
+
+	for (iter = paths; iter != NULL; iter = iter->next)
+		rows = g_list_prepend (rows, gtk_tree_row_reference_new (model, iter->data));
+	rows = g_list_reverse (rows);
+	g_list_free_full (paths, (GDestroyNotify) gtk_tree_path_free);
+
+	ids = rhythmdb_query_model_drag_bytes (RHYTHMDB_QUERY_MODEL (model), rows, FALSE);
+	uris = rhythmdb_query_model_drag_bytes (RHYTHMDB_QUERY_MODEL (model), rows, TRUE);
+	providers[0] = gdk_content_provider_new_typed (G_TYPE_BYTES, ids);
+	providers[1] = gdk_content_provider_new_for_bytes ("application/x-rhythmbox-entry", ids);
+	providers[2] = gdk_content_provider_new_for_bytes ("text/uri-list", uris);
+	content = gdk_content_provider_new_union (providers, G_N_ELEMENTS (providers));
+	g_object_set_data_full (G_OBJECT (content), ENTRY_DRAG_MODEL, g_object_ref (model), g_object_unref);
+	g_object_set_data_full (G_OBJECT (content), ENTRY_DRAG_ROWS, rows, free_drag_rows);
+	g_bytes_unref (ids);
+	g_bytes_unref (uris);
+
+	gtk_drag_source_set_actions (source, GDK_ACTION_COPY |
+		(view->priv->is_drag_dest && rhythmdb_query_model_can_drop (RHYTHMDB_QUERY_MODEL (model)) ? GDK_ACTION_MOVE : 0));
+	return content;
+}
+
+static void
+entry_drag_end (GtkDragSource *source, GdkDrag *drag, gboolean delete_data, RBEntryView *view)
+{
+	GdkContentProvider *content = gdk_drag_get_content (drag);
+	RhythmDBQueryModel *model = g_object_get_data (G_OBJECT (content), ENTRY_DRAG_MODEL);
+	GList *rows = g_object_get_data (G_OBJECT (content), ENTRY_DRAG_ROWS);
+
+	if (!delete_data || model == NULL || g_object_get_data (G_OBJECT (content), ENTRY_DRAG_REORDERED))
+		return;
+
+	for (; rows != NULL; rows = rows->next) {
+		GtkTreePath *path = gtk_tree_row_reference_get_path (rows->data);
+		GtkTreeIter iter;
+
+		if (path == NULL)
+			continue;
+		if (gtk_tree_model_get_iter (GTK_TREE_MODEL (model), &iter, path)) {
+			RhythmDBEntry *entry = rhythmdb_query_model_iter_to_entry (model, &iter);
+
+			rhythmdb_query_model_remove_entry (model, entry);
+			rhythmdb_entry_unref (entry);
+		}
+		gtk_tree_path_free (path);
+	}
+}
+
+static GdkContentProvider *
+entry_drop_content (GtkDropTarget *target)
+{
+	GdkDrop *drop = gtk_drop_target_get_current_drop (target);
+	GdkDrag *drag = drop != NULL ? gdk_drop_get_drag (drop) : NULL;
+
+	return drag != NULL ? gdk_drag_get_content (drag) : NULL;
+}
+
+static void
+entry_drop_location (RBEntryView *view, double x, double y,
+		     GtkTreePath **path, GtkTreeViewDropPosition *position)
+{
+	GtkTreeView *tree = GTK_TREE_VIEW (view->priv->treeview);
+
+	*path = NULL;
+	*position = GTK_TREE_VIEW_DROP_AFTER;
+	if (gtk_tree_view_get_dest_row_at_pos (tree, x, y, path, position)) {
+		if (*position == GTK_TREE_VIEW_DROP_INTO_OR_BEFORE)
+			*position = GTK_TREE_VIEW_DROP_BEFORE;
+		else if (*position == GTK_TREE_VIEW_DROP_INTO_OR_AFTER)
+			*position = GTK_TREE_VIEW_DROP_AFTER;
+	}
+}
+
+static GdkDragAction
+entry_drop_motion (GtkDropTarget *target, double x, double y, RBEntryView *view)
+{
+	GdkDrop *drop = gtk_drop_target_get_current_drop (target);
+	GdkContentProvider *content = entry_drop_content (target);
+	GtkTreeView *tree = GTK_TREE_VIEW (view->priv->treeview);
+	GtkTreePath *path;
+	GtkTreeViewDropPosition position;
+	GdkDragAction action = GDK_ACTION_COPY;
+
+	if (drop == NULL || view->priv->model == NULL || !rhythmdb_query_model_can_drop (view->priv->model)) {
+		gtk_tree_view_set_drag_dest_row (tree, NULL, GTK_TREE_VIEW_DROP_BEFORE);
+		return 0;
+	}
+
+	if (content != NULL && g_object_get_data (G_OBJECT (content), ENTRY_DRAG_MODEL) == view->priv->model)
+		action = GDK_ACTION_MOVE;
+
+	if (!(gdk_drop_get_actions (drop) & action)) {
+		gtk_tree_view_set_drag_dest_row (tree, NULL, GTK_TREE_VIEW_DROP_BEFORE);
+		return 0;
+	}
+
+	entry_drop_location (view, x, y, &path, &position);
+	gtk_tree_view_set_drag_dest_row (tree, path, position);
+	g_clear_pointer (&path, gtk_tree_path_free);
+	return action;
+}
+
+static void
+entry_drop_leave (GtkDropTarget *target, RBEntryView *view)
+{
+	gtk_tree_view_set_drag_dest_row (GTK_TREE_VIEW (view->priv->treeview), NULL, GTK_TREE_VIEW_DROP_BEFORE);
+}
+
+static gboolean
+entry_drop (GtkDropTarget *target, const GValue *value, double x, double y, RBEntryView *view)
+{
+	GdkContentProvider *content = entry_drop_content (target);
+	GtkTreePath *path;
+	GtkTreeViewDropPosition position;
+	gboolean uri_list = G_VALUE_HOLDS (value, GDK_TYPE_FILE_LIST);
+	char *text;
+	gboolean accepted;
+	GdkDragAction action = entry_drop_motion (target, x, y, view);
+
+	if (action == 0)
+		return FALSE;
+	entry_drop_leave (target, view);
+
+	if (uri_list) {
+		GdkFileList *file_list = g_value_get_boxed (value);
+		GSList *files = file_list != NULL ? gdk_file_list_get_files (file_list) : NULL;
+		GSList *iter;
+		GString *uris = g_string_new (NULL);
+
+		for (iter = files; iter != NULL; iter = iter->next) {
+			char *uri = g_file_get_uri (iter->data);
+
+			g_string_append (uris, uri);
+			g_string_append (uris, "\r\n");
+			g_free (uri);
+		}
+		g_slist_free (files);
+		text = g_string_free (uris, FALSE);
+	} else {
+		GBytes *bytes = g_value_get_boxed (value);
+		gsize size;
+		const char *data;
+
+		if (bytes == NULL || content == NULL || g_object_get_data (G_OBJECT (content), ENTRY_DRAG_MODEL) == NULL)
+			return FALSE;
+
+		data = g_bytes_get_data (bytes, &size);
+		text = size > 0 ? g_strndup (data, size) : g_strdup ("");
+	}
+
+	entry_drop_location (view, x, y, &path, &position);
+	accepted = text[0] != '\0' && rhythmdb_query_model_drop_text (view->priv->model, path, position, uri_list,
+								 action == GDK_ACTION_MOVE, text);
+	if (accepted && content != NULL && action == GDK_ACTION_MOVE)
+		g_object_set_data (G_OBJECT (content), ENTRY_DRAG_REORDERED, GINT_TO_POINTER (TRUE));
+
+	g_clear_pointer (&path, gtk_tree_path_free);
+	g_free (text);
+	return accepted;
+}
+
+static void
+entry_view_context_pressed (GtkGestureClick *gesture, int n_press, double x, double y, RBEntryView *view)
+{
+	GtkTreeView *tree = GTK_TREE_VIEW (view->priv->treeview);
+	int bin_x, bin_y;
+
+	gtk_tree_view_convert_widget_to_bin_window_coords (tree, x, y, &bin_x, &bin_y);
+	rb_entry_view_pointer_popup (tree, bin_x, bin_y, view);
+	gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+}
+
+static gboolean
+entry_view_context_key (GtkEventControllerKey *controller, guint keyval, guint keycode,
+			GdkModifierType state, RBEntryView *view)
+{
+	if (keyval != GDK_KEY_Menu && (keyval != GDK_KEY_F10 || !(state & GDK_SHIFT_MASK)))
+		return FALSE;
+
+	if (gtk_tree_selection_count_selected_rows (view->priv->selection) == 0)
+		return FALSE;
+	g_signal_emit (view, rb_entry_view_signals[SHOW_POPUP], 0, TRUE);
+	return TRUE;
+}
+
+static void
+entry_view_setup_drag_and_drop (RBEntryView *view)
+{
+	if (view->priv->is_drag_source) {
+		GtkDragSource *source = gtk_drag_source_new ();
+
+		gtk_drag_source_set_actions (source, GDK_ACTION_COPY);
+		g_signal_connect_object (source, "prepare", G_CALLBACK (entry_drag_prepare), view, 0);
+		g_signal_connect_object (source, "drag-end", G_CALLBACK (entry_drag_end), view, 0);
+		gtk_widget_add_controller (view->priv->treeview, GTK_EVENT_CONTROLLER (source));
+	}
+
+	if (view->priv->is_drag_dest) {
+		GType types[] = { G_TYPE_BYTES, GDK_TYPE_FILE_LIST };
+		GtkDropTarget *target = gtk_drop_target_new (G_TYPE_INVALID, GDK_ACTION_COPY | GDK_ACTION_MOVE);
+
+		gtk_drop_target_set_gtypes (target, types, G_N_ELEMENTS (types));
+		g_signal_connect_object (target, "enter", G_CALLBACK (entry_drop_motion), view, 0);
+		g_signal_connect_object (target, "motion", G_CALLBACK (entry_drop_motion), view, 0);
+		g_signal_connect_object (target, "leave", G_CALLBACK (entry_drop_leave), view, 0);
+		g_signal_connect_object (target, "drop", G_CALLBACK (entry_drop), view, 0);
+		gtk_widget_add_controller (view->priv->treeview, GTK_EVENT_CONTROLLER (target));
+	}
+}
+#endif
+
 static void
 rb_entry_view_constructed (GObject *object)
 {
@@ -1845,18 +2109,30 @@ rb_entry_view_constructed (GObject *object)
 	view->priv->overlay = gtk_overlay_new ();
 	gtk_widget_set_vexpand (view->priv->overlay, TRUE);
 	gtk_widget_set_hexpand (view->priv->overlay, TRUE);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (view), view->priv->overlay);
+#else
 	gtk_container_add (GTK_CONTAINER (view), view->priv->overlay);
+#endif
 	gtk_widget_show (view->priv->overlay);
 
-	/* NautilusFloatingBar needs enter and leavy notify events */
+#if GTK_MAJOR_VERSION >= 4
+	view->priv->scrolled_window = gtk_scrolled_window_new ();
+#else
+	/* NautilusFloatingBar needs enter and leave notify events. */
 	gtk_widget_add_events (view->priv->overlay, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
 
 	view->priv->scrolled_window = gtk_scrolled_window_new (NULL, NULL);
+#endif
 	gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (view->priv->scrolled_window),
 					GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-	gtk_scrolled_window_set_shadow_type (GTK_SCROLLED_WINDOW (view->priv->scrolled_window), GTK_SHADOW_NONE);
 	gtk_widget_show (view->priv->scrolled_window);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_overlay_set_child (GTK_OVERLAY (view->priv->overlay), view->priv->scrolled_window);
+#else
+	gtk_scrolled_window_set_shadow_type (GTK_SCROLLED_WINDOW (view->priv->scrolled_window), GTK_SHADOW_NONE);
 	gtk_container_add (GTK_CONTAINER (view->priv->overlay), view->priv->scrolled_window);
+#endif
 
 	view->priv->treeview = gtk_tree_view_new ();
 	gtk_tree_view_set_fixed_height_mode (GTK_TREE_VIEW (view->priv->treeview), TRUE);
@@ -1865,21 +2141,38 @@ rb_entry_view_constructed (GObject *object)
 					     type_ahead_search_func,
 					     view, NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkGesture *click = gtk_gesture_click_new ();
+		GtkEventController *keys = gtk_event_controller_key_new ();
+
+		gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (click), GDK_BUTTON_SECONDARY);
+		g_signal_connect_object (click, "pressed", G_CALLBACK (entry_view_context_pressed), view, 0);
+		gtk_event_controller_set_propagation_phase (GTK_EVENT_CONTROLLER (click), GTK_PHASE_CAPTURE);
+		gtk_widget_add_controller (view->priv->treeview, GTK_EVENT_CONTROLLER (click));
+
+		g_signal_connect_object (keys, "key-pressed", G_CALLBACK (entry_view_context_key), view, 0);
+		gtk_widget_add_controller (view->priv->treeview, keys);
+	}
+#else
 	g_signal_connect_object (view->priv->treeview,
 			         "button_press_event",
 			         G_CALLBACK (rb_entry_view_button_press_cb),
 			         view,
 				 0);
+#endif
 	g_signal_connect_object (view->priv->treeview,
 			         "row_activated",
 			         G_CALLBACK (rb_entry_view_row_activated_cb),
 			         view,
 				 0);
+#if GTK_MAJOR_VERSION < 4
 	g_signal_connect_object (view->priv->treeview,
 				 "popup_menu",
 				 G_CALLBACK (rb_entry_view_popup_menu_cb),
 				 view,
 				 0);
+#endif
 	view->priv->selection = gtk_tree_view_get_selection (GTK_TREE_VIEW (view->priv->treeview));
 	g_signal_connect_object (view->priv->selection,
 			         "changed",
@@ -1891,6 +2184,9 @@ rb_entry_view_constructed (GObject *object)
 	gtk_tree_view_set_headers_visible (GTK_TREE_VIEW (view->priv->treeview), TRUE);
 	gtk_tree_selection_set_mode (view->priv->selection, GTK_SELECTION_MULTIPLE);
 
+#if GTK_MAJOR_VERSION >= 4
+	entry_view_setup_drag_and_drop (view);
+#else
 	if (view->priv->is_drag_source) {
 		rb_tree_dnd_add_drag_source_support (GTK_TREE_VIEW (view->priv->treeview),
 						     GDK_BUTTON1_MASK,
@@ -1907,7 +2203,13 @@ rb_entry_view_constructed (GObject *object)
 						   GDK_ACTION_COPY | GDK_ACTION_MOVE);
 	}
 
+#endif
+
+#if GTK_MAJOR_VERSION >= 4
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (view->priv->scrolled_window), view->priv->treeview);
+#else
 	gtk_container_add (GTK_CONTAINER (view->priv->scrolled_window), view->priv->treeview);
+#endif
 
 	{
 		GtkTreeViewColumn *column;
@@ -1917,10 +2219,12 @@ rb_entry_view_constructed (GObject *object)
 		/* Playing icon column */
 		column = GTK_TREE_VIEW_COLUMN (gtk_tree_view_column_new ());
 		renderer = rb_cell_renderer_pixbuf_new ();
+#if GTK_MAJOR_VERSION < 4
 		g_object_set (renderer, "stock-size", GTK_ICON_SIZE_MENU, NULL);
 		if (gtk_check_version (3, 16, 0) != NULL) {
 			g_object_set (renderer, "follow-state", TRUE, NULL);
 		}
+#endif
 
 		gtk_tree_view_column_pack_start (column, renderer, TRUE);
 		gtk_tree_view_column_set_cell_data_func (column, renderer,
@@ -1929,9 +2233,13 @@ rb_entry_view_constructed (GObject *object)
 							 view,
 							 NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+		image_widget = gtk_image_new_from_icon_name ("audio-volume-high-symbolic");
+#else
 		image_widget = gtk_image_new_from_icon_name ("audio-volume-high-symbolic", GTK_ICON_SIZE_MENU);
+#endif
 		gtk_tree_view_column_set_widget (column, image_widget);
-		gtk_widget_show_all (image_widget);
+		gtk_widget_show (image_widget);
 
 		gtk_tree_view_column_set_sizing (column, GTK_TREE_VIEW_COLUMN_FIXED);
 		gtk_tree_view_append_column (GTK_TREE_VIEW (view->priv->treeview), column);
@@ -1955,7 +2263,11 @@ rb_entry_view_constructed (GObject *object)
 	g_object_unref (query_model);
 
 	view->priv->status = nautilus_floating_bar_new (NULL, NULL, FALSE);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_hide (view->priv->status);
+#else
 	gtk_widget_set_no_show_all (view->priv->status, TRUE);
+#endif
 	gtk_widget_set_halign (view->priv->status, GTK_ALIGN_END);
 	gtk_widget_set_valign (view->priv->status, GTK_ALIGN_END);
 	gtk_overlay_add_overlay (GTK_OVERLAY (view->priv->overlay), view->priv->status);
@@ -2094,34 +2406,34 @@ rb_entry_view_get_selected_entries (RBEntryView *view)
 	return list;
 }
 
-static gboolean
-rb_entry_view_button_press_cb (GtkTreeView *treeview,
-			       GdkEventButton *event,
-			       RBEntryView *view)
+static void
+rb_entry_view_pointer_popup (GtkTreeView *treeview, int x, int y, RBEntryView *view)
 {
-	if (event->button == 3) {
-		GtkTreePath *path;
-		RhythmDBEntry *entry;
+	GtkTreePath *path = NULL;
 
-		gtk_tree_view_get_path_at_pos (treeview, event->x, event->y, &path, NULL, NULL, NULL);
-		if (path != NULL) {
-			GList *selected;
-			entry = rhythmdb_query_model_tree_path_to_entry (view->priv->model, path);
+	gtk_tree_view_get_path_at_pos (treeview, x, y, &path, NULL, NULL, NULL);
+	if (path != NULL && !gtk_tree_selection_path_is_selected (view->priv->selection, path)) {
+		RhythmDBEntry *entry = rhythmdb_query_model_tree_path_to_entry (view->priv->model, path);
 
-			selected = rb_entry_view_get_selected_entries (view);
-
-			if (!g_list_find (selected, entry))
-				rb_entry_view_select_entry (view, entry);
-
-			g_list_free (selected);
-
+		if (entry != NULL) {
+			rb_entry_view_select_entry (view, entry);
 			rhythmdb_entry_unref (entry);
 		}
-		g_signal_emit (G_OBJECT (view), rb_entry_view_signals[SHOW_POPUP], 0, (path != NULL));
-		return TRUE;
 	}
 
-	return FALSE;
+	g_signal_emit (view, rb_entry_view_signals[SHOW_POPUP], 0, (path != NULL));
+	g_clear_pointer (&path, gtk_tree_path_free);
+}
+
+#if GTK_MAJOR_VERSION < 4
+static gboolean
+rb_entry_view_button_press_cb (GtkTreeView *treeview, GdkEventButton *event, RBEntryView *view)
+{
+	if (event->button != GDK_BUTTON_SECONDARY)
+		return FALSE;
+
+	rb_entry_view_pointer_popup (treeview, event->x, event->y, view);
+	return TRUE;
 }
 
 static gboolean
@@ -2131,9 +2443,11 @@ rb_entry_view_popup_menu_cb (GtkTreeView *treeview,
 	if (gtk_tree_selection_count_selected_rows (gtk_tree_view_get_selection (treeview)) == 0)
 		return FALSE;
 
-	g_signal_emit (G_OBJECT (view), rb_entry_view_signals[SHOW_POPUP], 0);
+	g_signal_emit (G_OBJECT (view), rb_entry_view_signals[SHOW_POPUP], 0, TRUE);
 	return TRUE;
 }
+
+#endif
 
 static gboolean
 rb_entry_view_emit_selection_changed (RBEntryView *view)
@@ -2469,6 +2783,7 @@ rb_entry_view_entry_is_visible (RBEntryView *view,
 	*visible = (rect.y != 0 && rect.height != 0);
 }
 
+#if GTK_MAJOR_VERSION < 4
 /**
  * rb_entry_view_enable_drag_source:
  * @view: a #RBEntryView
@@ -2489,6 +2804,8 @@ rb_entry_view_enable_drag_source (RBEntryView *view,
 					 GDK_BUTTON1_MASK | GDK_BUTTON3_MASK,
 					 targets, n_targets, GDK_ACTION_COPY);
 }
+
+#endif
 
 static void
 set_column_visibility (guint propid,
@@ -2546,12 +2863,20 @@ rb_entry_view_set_state (RBEntryView *view,
 	g_object_set (view, "playing-state", state, NULL);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+#else
 static void
+#endif
 rb_entry_view_grab_focus (GtkWidget *widget)
 {
 	RBEntryView *view = RB_ENTRY_VIEW (widget);
 
-	gtk_widget_grab_focus (GTK_WIDGET (view->priv->treeview));
+#if GTK_MAJOR_VERSION >= 4
+	return gtk_widget_grab_focus (view->priv->treeview);
+#else
+	gtk_widget_grab_focus (view->priv->treeview);
+#endif
 }
 
 static gboolean

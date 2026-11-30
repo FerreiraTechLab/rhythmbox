@@ -203,6 +203,14 @@ gint			rhythmdb_query_model_bitrate_sort_func  (RhythmDBEntry *a,
 gint 			rhythmdb_query_model_date_sort_func	(RhythmDBEntry *a,
 								 RhythmDBEntry *b,
 								 gpointer data);
+#if GTK_MAJOR_VERSION >= 4
+GBytes *rhythmdb_query_model_drag_bytes (RhythmDBQueryModel *model, GList *rows, gboolean uri_list);
+gboolean rhythmdb_query_model_can_drop (RhythmDBQueryModel *model);
+gboolean rhythmdb_query_model_drop_text (RhythmDBQueryModel *model, GtkTreePath *dest,
+					GtkTreeViewDropPosition pos, gboolean uri_list, gboolean reorder_existing,
+					const char *text);
+#endif
+
 G_END_DECLS
 
 #endif /* __RHYTHMDB_QUERY_MODEL_H */

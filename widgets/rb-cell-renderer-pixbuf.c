@@ -45,7 +45,11 @@ enum
 	LAST_SIGNAL
 };
 
+#if GTK_MAJOR_VERSION >= 4
+G_DEFINE_TYPE (RBCellRendererPixbuf, rb_cell_renderer_pixbuf, GTK_TYPE_CELL_RENDERER)
+#else
 G_DEFINE_TYPE (RBCellRendererPixbuf, rb_cell_renderer_pixbuf, GTK_TYPE_CELL_RENDERER_PIXBUF)
+#endif
 
 /**
  * SECTION:rbcellrendererpixbuf
@@ -57,9 +61,71 @@ G_DEFINE_TYPE (RBCellRendererPixbuf, rb_cell_renderer_pixbuf, GTK_TYPE_CELL_REND
 
 static guint rb_cell_renderer_pixbuf_signals [LAST_SIGNAL] = { 0 };
 
+#if GTK_MAJOR_VERSION >= 4
+enum {
+	PROP_0,
+	PROP_ICON_NAME
+};
+
+static void
+rb_cell_renderer_pixbuf_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
+{
+	RBCellRendererPixbuf *renderer = RB_CELL_RENDERER_PIXBUF (object);
+
+	if (prop_id == PROP_ICON_NAME)
+		g_object_set_property (G_OBJECT (renderer->icon_renderer), "icon-name", value);
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+rb_cell_renderer_pixbuf_get_property (GObject *object, guint prop_id, GValue *value, GParamSpec *pspec)
+{
+	RBCellRendererPixbuf *renderer = RB_CELL_RENDERER_PIXBUF (object);
+
+	if (prop_id == PROP_ICON_NAME)
+		g_object_get_property (G_OBJECT (renderer->icon_renderer), "icon-name", value);
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+rb_cell_renderer_pixbuf_dispose (GObject *object)
+{
+	RBCellRendererPixbuf *renderer = RB_CELL_RENDERER_PIXBUF (object);
+
+	g_clear_object (&renderer->icon_renderer);
+	G_OBJECT_CLASS (rb_cell_renderer_pixbuf_parent_class)->dispose (object);
+}
+
+static void
+rb_cell_renderer_pixbuf_get_width (GtkCellRenderer *cell, GtkWidget *widget, int *minimum, int *natural)
+{
+	gtk_cell_renderer_get_preferred_width (RB_CELL_RENDERER_PIXBUF (cell)->icon_renderer, widget, minimum, natural);
+}
+
+static void
+rb_cell_renderer_pixbuf_get_height (GtkCellRenderer *cell, GtkWidget *widget, int *minimum, int *natural)
+{
+	gtk_cell_renderer_get_preferred_height (RB_CELL_RENDERER_PIXBUF (cell)->icon_renderer, widget, minimum, natural);
+}
+
+static void
+rb_cell_renderer_pixbuf_snapshot (GtkCellRenderer *cell, GtkSnapshot *snapshot, GtkWidget *widget,
+				 const GdkRectangle *background_area, const GdkRectangle *cell_area,
+				 GtkCellRendererState flags)
+{
+	gtk_cell_renderer_snapshot (RB_CELL_RENDERER_PIXBUF (cell)->icon_renderer, snapshot, widget,
+				    background_area, cell_area, flags);
+}
+#endif
+
 static void
 rb_cell_renderer_pixbuf_init (RBCellRendererPixbuf *cellpixbuf)
 {
+#if GTK_MAJOR_VERSION >= 4
+	cellpixbuf->icon_renderer = g_object_ref_sink (gtk_cell_renderer_pixbuf_new ());
+#endif
 	/* set the renderer able to be activated */
 	g_object_set (cellpixbuf,
 		      "mode", GTK_CELL_RENDERER_MODE_ACTIVATABLE,
@@ -73,11 +139,23 @@ rb_cell_renderer_pixbuf_class_init (RBCellRendererPixbufClass *class)
 	GtkCellRendererClass *cell_class = GTK_CELL_RENDERER_CLASS (class);
 
 	cell_class->activate = rb_cell_renderer_pixbuf_activate;
+#if GTK_MAJOR_VERSION >= 4
+	object_class->set_property = rb_cell_renderer_pixbuf_set_property;
+	object_class->get_property = rb_cell_renderer_pixbuf_get_property;
+	object_class->dispose = rb_cell_renderer_pixbuf_dispose;
+	cell_class->get_preferred_width = rb_cell_renderer_pixbuf_get_width;
+	cell_class->get_preferred_height = rb_cell_renderer_pixbuf_get_height;
+	cell_class->snapshot = rb_cell_renderer_pixbuf_snapshot;
+
+	g_object_class_install_property (object_class, PROP_ICON_NAME,
+		g_param_spec_string ("icon-name", "Icon name", "Name of the icon to render", NULL,
+				     G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+#endif
 
 	/**
 	 * RBCellRendererPixbuf::pixbuf-clicked:
 	 * @renderer: the #RBCellRendererPixbuf
-	 * @path: the #GtkTreePath to the row that was clicked
+	 * @path: the path string of the row that was clicked
 	 *
 	 * Emitted when the user clicks on the pixbuf cell.
 	 */
@@ -124,6 +202,27 @@ rb_cell_renderer_pixbuf_activate (GtkCellRenderer *cell,
     return FALSE;
   }
   /* only handle mouse events */
+#if GTK_MAJOR_VERSION >= 4
+  {
+    GtkNative *native = gtk_widget_get_native (widget);
+    graphene_point_t point;
+    double surface_x, surface_y, offset_x, offset_y;
+
+    if (gdk_event_get_event_type (event) != GDK_BUTTON_PRESS &&
+        gdk_event_get_event_type (event) != GDK_BUTTON_RELEASE)
+      return FALSE;
+    if (native == NULL || !gdk_event_get_position (event, &surface_x, &surface_y))
+      return FALSE;
+
+    gtk_native_get_surface_transform (native, &offset_x, &offset_y);
+    point = GRAPHENE_POINT_INIT (surface_x + offset_x, surface_y + offset_y);
+    if (!gtk_widget_compute_point (GTK_WIDGET (native), widget, &point, &point))
+      return FALSE;
+
+    mouse_x = point.x;
+    mouse_y = point.y;
+  }
+#else
   switch (event->type) {
     case GDK_BUTTON_PRESS:
     case GDK_BUTTON_RELEASE:
@@ -137,6 +236,7 @@ rb_cell_renderer_pixbuf_activate (GtkCellRenderer *cell,
 				  &mouse_x,
 				  &mouse_y,
 				  NULL);
+#endif
   gtk_tree_view_convert_widget_to_bin_window_coords (GTK_TREE_VIEW (widget),
 						     mouse_x, mouse_y,
 						     &mouse_x, &mouse_y);

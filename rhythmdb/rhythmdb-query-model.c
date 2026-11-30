@@ -39,7 +39,9 @@
 
 #include "rhythmdb-query-model.h"
 #include "rb-debug.h"
+#if GTK_MAJOR_VERSION < 4
 #include "rb-tree-dnd.h"
+#endif
 #include "rb-util.h"
 
 struct ReverseSortData
@@ -50,18 +52,23 @@ struct ReverseSortData
 
 static void rhythmdb_query_model_query_results_init (RhythmDBQueryResultsIface *iface);
 static void rhythmdb_query_model_tree_model_init (GtkTreeModelIface *iface);
+#if GTK_MAJOR_VERSION < 4
 static void rhythmdb_query_model_drag_source_init (RbTreeDragSourceIface *iface);
 static void rhythmdb_query_model_drag_dest_init (RbTreeDragDestIface *iface);
+#endif
 
 G_DEFINE_TYPE_WITH_CODE(RhythmDBQueryModel, rhythmdb_query_model, G_TYPE_OBJECT,
 			G_IMPLEMENT_INTERFACE(RHYTHMDB_TYPE_QUERY_RESULTS,
 					      rhythmdb_query_model_query_results_init)
 			G_IMPLEMENT_INTERFACE(GTK_TYPE_TREE_MODEL,
 					      rhythmdb_query_model_tree_model_init)
+#if GTK_MAJOR_VERSION < 4
 			G_IMPLEMENT_INTERFACE(RB_TYPE_TREE_DRAG_SOURCE,
 					      rhythmdb_query_model_drag_source_init)
 			G_IMPLEMENT_INTERFACE(RB_TYPE_TREE_DRAG_DEST,
-					      rhythmdb_query_model_drag_dest_init))
+					      rhythmdb_query_model_drag_dest_init)
+#endif
+)
 
 static void rhythmdb_query_model_init (RhythmDBQueryModel *shell_player);
 static void rhythmdb_query_model_constructed (GObject *object);
@@ -89,6 +96,7 @@ static void rhythmdb_query_model_filter_out_entry (RhythmDBQueryModel *model,
 						   RhythmDBEntry *entry);
 static gboolean rhythmdb_query_model_do_reorder (RhythmDBQueryModel *model, RhythmDBEntry *entry);
 static gboolean rhythmdb_query_model_emit_reorder (RhythmDBQueryModel *model, gint old_pos, gint new_pos);
+#if GTK_MAJOR_VERSION < 4
 static gboolean rhythmdb_query_model_drag_data_get (RbTreeDragSource *dragsource,
 							  GList *paths,
 							  GtkSelectionData *selection_data);
@@ -108,6 +116,8 @@ static gboolean rhythmdb_query_model_row_drop_position (RbTreeDragDest   *drag_d
 							GtkTreePath       *dest_path,
 							GList *targets,
 							GtkTreeViewDropPosition *pos);
+
+#endif
 
 static void rhythmdb_query_model_set_query (RhythmDBQueryResults *results, GPtrArray *query);
 static void rhythmdb_query_model_add_results (RhythmDBQueryResults *results, GPtrArray *entries);
@@ -199,12 +209,15 @@ enum {
 	TARGET_URIS
 };
 
+#if GTK_MAJOR_VERSION < 4
 static const GtkTargetEntry rhythmdb_query_model_drag_types[] = {
 	{ "application/x-rhythmbox-entry", 0, TARGET_ENTRIES },
 	{ "text/uri-list", 0, TARGET_URIS },
 };
 
 static GtkTargetList *rhythmdb_query_model_drag_target_list = NULL;
+
+#endif
 
 struct _RhythmDBQueryModelPrivate
 {
@@ -522,6 +535,7 @@ rhythmdb_query_model_tree_model_init (GtkTreeModelIface *iface)
 	iface->iter_parent = rhythmdb_query_model_iter_parent;
 }
 
+#if GTK_MAJOR_VERSION < 4
 static void
 rhythmdb_query_model_drag_source_init (RbTreeDragSourceIface *iface)
 {
@@ -537,6 +551,8 @@ rhythmdb_query_model_drag_dest_init (RbTreeDragDestIface *iface)
 	iface->rb_row_drop_possible = rhythmdb_query_model_row_drop_possible;
 	iface->rb_row_drop_position = rhythmdb_query_model_row_drop_position;
 }
+
+#endif
 
 static void
 rhythmdb_query_model_set_query_internal (RhythmDBQueryModel *model,
@@ -664,10 +680,12 @@ rhythmdb_query_model_get_property (GObject *object,
 static void
 rhythmdb_query_model_init (RhythmDBQueryModel *model)
 {
+#if GTK_MAJOR_VERSION < 4
 	if (!rhythmdb_query_model_drag_target_list)
 		rhythmdb_query_model_drag_target_list
 			= gtk_target_list_new (rhythmdb_query_model_drag_types,
 					       G_N_ELEMENTS (rhythmdb_query_model_drag_types));
+#endif
 
 	model->priv = RHYTHMDB_QUERY_MODEL_GET_PRIVATE (model);
 
@@ -1968,6 +1986,7 @@ rhythmdb_query_model_get_previous_from_entry (RhythmDBQueryModel *model,
 	return rhythmdb_query_model_iter_to_entry (model, &iter);
 }
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean
 rhythmdb_query_model_row_draggable (RbTreeDragSource *dragsource,
 				    GList *paths)
@@ -2009,27 +2028,15 @@ rhythmdb_query_model_drag_data_delete (RbTreeDragSource *dragsource,
 
 }
 
-static gboolean
-rhythmdb_query_model_drag_data_get (RbTreeDragSource *dragsource,
-				    GList *paths,
-				    GtkSelectionData *selection_data)
+#endif
+
+static GString *
+rhythmdb_query_model_build_drag_data (RhythmDBQueryModel *model, GList *paths, gboolean uri_list)
 {
-	RhythmDBQueryModel *model = RHYTHMDB_QUERY_MODEL (dragsource);
 	RhythmDBEntry *entry;
-	GdkAtom selection_data_target;
 	GString *data;
-	guint target;
 	GList *tem;
 	gboolean need_newline = FALSE;
-
-	rb_debug ("getting drag data");
-
-	selection_data_target = gtk_selection_data_get_target (selection_data);
-	if (!gtk_target_list_find (rhythmdb_query_model_drag_target_list,
-				   selection_data_target, &target)) {
-		return FALSE;
-	}
-
 
 	data = g_string_new ("");
 
@@ -2039,14 +2046,20 @@ rhythmdb_query_model_drag_data_get (RbTreeDragSource *dragsource,
 
 		path = gtk_tree_row_reference_get_path (tem->data);
 
-		gtk_tree_model_get_iter (GTK_TREE_MODEL (model), &iter, path);
+		if (path == NULL)
+			continue;
+		if (!gtk_tree_model_get_iter (GTK_TREE_MODEL (model), &iter, path)) {
+			gtk_tree_path_free (path);
+			continue;
+		}
+		gtk_tree_path_free (path);
 
 		entry = g_sequence_get (iter.user_data);
 
 		if (need_newline)
 			g_string_append (data, "\r\n");
 
-		if (target == TARGET_URIS) {
+		if (uri_list) {
 			char *location;
 
 			location = rhythmdb_entry_get_playback_uri (entry);
@@ -2057,7 +2070,7 @@ rhythmdb_query_model_drag_data_get (RbTreeDragSource *dragsource,
 
 			g_string_append (data, location);
 			g_free (location);
-		} else if (target == TARGET_ENTRIES) {
+		} else {
 			g_string_append_printf (data,
 						"%lu",
 						rhythmdb_entry_get_ulong (entry, RHYTHMDB_PROP_ENTRY_ID));
@@ -2065,23 +2078,43 @@ rhythmdb_query_model_drag_data_get (RbTreeDragSource *dragsource,
 		need_newline = TRUE;
 	}
 
-	gtk_selection_data_set (selection_data,
-				selection_data_target,
-				8, (guchar *) data->str,
-				data->len);
 
-	g_string_free (data, TRUE);
-
-	return TRUE;
+	return data;
 }
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean
-rhythmdb_query_model_drag_data_received (RbTreeDragDest *drag_dest,
-					 GtkTreePath *dest,
-					 GtkTreeViewDropPosition pos,
-					 GtkSelectionData *selection_data)
+rhythmdb_query_model_drag_data_get (RbTreeDragSource *dragsource,
+				    GList *paths,
+				    GtkSelectionData *selection_data)
 {
-	RhythmDBQueryModel *model = RHYTHMDB_QUERY_MODEL (drag_dest);
+	GdkAtom selection_data_target = gtk_selection_data_get_target (selection_data);
+	GString *data;
+	guint target;
+
+	if (!gtk_target_list_find (rhythmdb_query_model_drag_target_list, selection_data_target, &target))
+		return FALSE;
+
+	data = rhythmdb_query_model_build_drag_data (RHYTHMDB_QUERY_MODEL (dragsource), paths, target == TARGET_URIS);
+	gtk_selection_data_set (selection_data, selection_data_target, 8, (guchar *) data->str, data->len);
+	g_string_free (data, TRUE);
+	return TRUE;
+}
+#endif
+
+static gboolean
+rhythmdb_query_model_receive_drop (RhythmDBQueryModel *model,
+				    GtkTreePath *dest,
+				    GtkTreeViewDropPosition pos,
+				    gboolean uri_list,
+				    gboolean reorder_existing,
+				    const char *payload)
+{
+	GtkTreeIter iter;
+	GSequenceIter *ptr;
+	char **strv;
+	RhythmDBEntry *entry;
+	int i = 0;
 
 	if (model->priv->base_model) {
 		GtkTreeIter base_iter;
@@ -2099,8 +2132,8 @@ rhythmdb_query_model_drag_data_received (RbTreeDragDest *drag_dest,
 			base_dest = NULL;
 		}
 
-		result = rhythmdb_query_model_drag_data_received ((RbTreeDragDest*)model->priv->base_model,
-								  base_dest, pos, selection_data);
+		result = rhythmdb_query_model_receive_drop (model->priv->base_model,
+							   base_dest, pos, uri_list, reorder_existing, payload);
 		if (base_dest)
 			gtk_tree_path_free (base_dest);
 
@@ -2112,117 +2145,124 @@ rhythmdb_query_model_drag_data_received (RbTreeDragDest *drag_dest,
 	if (model->priv->sort_func != NULL)
 		return FALSE;
 
-	if ((gtk_selection_data_get_format (selection_data) == 8) &&
-	    (gtk_selection_data_get_length (selection_data) >= 0)) {
-		GtkTreeIter iter;
-		GSequenceIter *ptr;
-		char **strv;
-		RhythmDBEntry *entry;
-		gboolean uri_list;
-		int i = 0;
+	strv = g_strsplit (payload, "\r\n", -1);
 
-		uri_list = (gtk_selection_data_get_data_type (selection_data) == gdk_atom_intern ("text/uri-list", TRUE));
+	if (dest == NULL || !rhythmdb_query_model_get_iter (GTK_TREE_MODEL (model), &iter, dest))
+		ptr = g_sequence_get_end_iter (model->priv->entries);
+	else
+		ptr = iter.user_data;
 
-		strv = g_strsplit ((char *) gtk_selection_data_get_data (selection_data), "\r\n", -1);
+	if (pos == GTK_TREE_VIEW_DROP_AFTER)
+		ptr = g_sequence_iter_next (ptr);
 
-		if (dest == NULL || !rhythmdb_query_model_get_iter (GTK_TREE_MODEL (model), &iter, dest))
-			ptr = g_sequence_get_end_iter (model->priv->entries);
-		else
-			ptr = iter.user_data;
+	for (; strv[i]; i++) {
+		GSequenceIter *tem_ptr;
+		GtkTreeIter tem_iter;
 
-		if (pos == GTK_TREE_VIEW_DROP_AFTER)
-			ptr = g_sequence_iter_next (ptr);
+		if (g_utf8_strlen (strv[i], -1) == 0)
+			continue;
 
-		for (; strv[i]; i++) {
-			GSequenceIter *tem_ptr;
-			GtkTreeIter tem_iter;
+		entry = rhythmdb_entry_lookup_from_string (model->priv->db, strv[i], !uri_list);
+		if (entry == NULL) {
+			int pos;
 
-			if (g_utf8_strlen (strv[i], -1) == 0)
-				continue;
+			if (uri_list) {
+				if (g_sequence_iter_is_end (ptr))
+					pos = -1;
+				else
+					pos = g_sequence_iter_get_position (ptr);
 
-			entry = rhythmdb_entry_lookup_from_string (model->priv->db, strv[i], !uri_list);
-			if (entry == NULL) {
-				int pos;
-
-				if (uri_list) {
-					if (g_sequence_iter_is_end (ptr))
-						pos = -1;
-					else
-						pos = g_sequence_iter_get_position (ptr);
-
-					g_signal_emit (G_OBJECT (model),
-						       rhythmdb_query_model_signals[NON_ENTRY_DROPPED],
-						       0, strv[i], pos);
-				} else {
-					rb_debug ("got drop with entry id %s, but can't find the entry", strv[i]);
-				}
+				g_signal_emit (G_OBJECT (model),
+					       rhythmdb_query_model_signals[NON_ENTRY_DROPPED],
+					       0, strv[i], pos);
 			} else {
-				GSequenceIter *old_ptr;
-				GtkTreePath *tem_path;
-				gint old_pos = 0;
-				gint new_pos;
+				rb_debug ("got drop with entry id %s, but can't find the entry", strv[i]);
+			}
+		} else {
+			GSequenceIter *old_ptr;
+			GtkTreePath *tem_path;
+			gint old_pos = 0;
+			gint new_pos;
 
-				old_ptr = g_hash_table_lookup (model->priv->reverse_map, entry);
-				/* trying to drag drop an entry on itself ! */
-				if (old_ptr == ptr) {
+			old_ptr = g_hash_table_lookup (model->priv->reverse_map, entry);
+			/* trying to drag drop an entry on itself ! */
+			if (old_ptr == ptr || (old_ptr != NULL && !reorder_existing)) {
+				continue;
+			} else if (old_ptr == NULL) {
+				gboolean allow;
+
+				g_signal_emit (G_OBJECT (model),
+					       rhythmdb_query_model_signals[FILTER_ENTRY_DROP],
+					       0, entry, &allow);
+				if (allow == FALSE) {
+					rb_debug ("dropping of entry %s disallowed by filter",
+						  rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_LOCATION));
 					continue;
-				} else if (old_ptr == NULL) {
-					gboolean allow;
-
-					g_signal_emit (G_OBJECT (model),
-						       rhythmdb_query_model_signals[FILTER_ENTRY_DROP],
-						       0, entry, &allow);
-					if (allow == FALSE) {
-						rb_debug ("dropping of entry %s disallowed by filter",
-							  rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_LOCATION));
-						continue;
-					}
-				}
-
-				/* take temporary ref */
-				rhythmdb_entry_ref (entry);
-
-				/* the entry already exists it is either a reorder drag and drop
-				   (or a drag and drop from another application), so we delete
-				   the existing one before adding it again. */
-				if (old_ptr) {
-					model->priv->reorder_drag_and_drop = TRUE;
-
-					old_pos = g_sequence_iter_get_position (old_ptr);
-					g_sequence_remove (old_ptr);
-					g_assert (g_hash_table_remove (model->priv->reverse_map, entry));
-				} else {
-					model->priv->reorder_drag_and_drop = FALSE;
-				}
-
-				g_sequence_insert_before (ptr, entry);
-
-				tem_ptr = g_sequence_iter_prev (ptr);
-				new_pos = g_sequence_iter_get_position (tem_ptr);
-
-				tem_iter.stamp = model->priv->stamp;
-				tem_iter.user_data = tem_ptr;
-				/* the hash now owns this reference to the entry */
-				g_hash_table_insert (model->priv->reverse_map, entry, tem_ptr);
-
-				if (old_ptr) {
-					rb_debug ("moving entry %p from %d to %d", entry, old_pos, new_pos);
-					rhythmdb_query_model_emit_reorder (model, old_pos, new_pos);
-				} else {
-					tem_path = rhythmdb_query_model_get_path (GTK_TREE_MODEL (model),
-										  &tem_iter);
-					gtk_tree_model_row_inserted (GTK_TREE_MODEL (model),
-								     tem_path, &tem_iter);
-					gtk_tree_path_free (tem_path);
 				}
 			}
-		}
 
-		g_strfreev (strv);
-		return TRUE;
+			/* take temporary ref */
+			rhythmdb_entry_ref (entry);
+
+			/* the entry already exists it is either a reorder drag and drop
+			   (or a drag and drop from another application), so we delete
+			   the existing one before adding it again. */
+			if (old_ptr) {
+				model->priv->reorder_drag_and_drop = TRUE;
+
+				old_pos = g_sequence_iter_get_position (old_ptr);
+				g_sequence_remove (old_ptr);
+				g_assert (g_hash_table_remove (model->priv->reverse_map, entry));
+			} else {
+				model->priv->reorder_drag_and_drop = FALSE;
+			}
+
+			g_sequence_insert_before (ptr, entry);
+
+			tem_ptr = g_sequence_iter_prev (ptr);
+			new_pos = g_sequence_iter_get_position (tem_ptr);
+
+			tem_iter.stamp = model->priv->stamp;
+			tem_iter.user_data = tem_ptr;
+			/* the hash now owns this reference to the entry */
+			g_hash_table_insert (model->priv->reverse_map, entry, tem_ptr);
+
+			if (old_ptr) {
+				rb_debug ("moving entry %p from %d to %d", entry, old_pos, new_pos);
+				rhythmdb_query_model_emit_reorder (model, old_pos, new_pos);
+			} else {
+				tem_path = rhythmdb_query_model_get_path (GTK_TREE_MODEL (model),
+									  &tem_iter);
+				gtk_tree_model_row_inserted (GTK_TREE_MODEL (model),
+							     tem_path, &tem_iter);
+				gtk_tree_path_free (tem_path);
+			}
+		}
 	}
-	return FALSE;
+
+	g_strfreev (strv);
+	return TRUE;
 }
+
+#if GTK_MAJOR_VERSION < 4
+static gboolean
+rhythmdb_query_model_drag_data_received (RbTreeDragDest *drag_dest,
+					 GtkTreePath *dest,
+					 GtkTreeViewDropPosition pos,
+					 GtkSelectionData *selection_data)
+{
+	gboolean uri_list;
+
+	if (gtk_selection_data_get_format (selection_data) != 8 ||
+	    gtk_selection_data_get_length (selection_data) < 0)
+		return FALSE;
+
+	uri_list = gtk_selection_data_get_data_type (selection_data) == gdk_atom_intern ("text/uri-list", TRUE);
+	return rhythmdb_query_model_receive_drop (RHYTHMDB_QUERY_MODEL (drag_dest), dest, pos,
+						  uri_list, TRUE, (const char *) gtk_selection_data_get_data (selection_data));
+}
+
+#endif
 
 /* 
  * determines whether reordering is possible by checking up
@@ -2240,6 +2280,7 @@ query_model_chain_can_reorder (RhythmDBQueryModel *model)
 	return TRUE;
 }
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean
 rhythmdb_query_model_row_drop_possible (RbTreeDragDest *drag_dest,
 					GtkTreePath *dest,
@@ -2259,6 +2300,28 @@ rhythmdb_query_model_row_drop_position (RbTreeDragDest *drag_dest,
 	RhythmDBQueryModel *model = RHYTHMDB_QUERY_MODEL (drag_dest);
 	return query_model_chain_can_reorder (model);
 }
+
+#else
+GBytes *
+rhythmdb_query_model_drag_bytes (RhythmDBQueryModel *model, GList *rows, gboolean uri_list)
+{
+	return g_string_free_to_bytes (rhythmdb_query_model_build_drag_data (model, rows, uri_list));
+}
+
+gboolean
+rhythmdb_query_model_can_drop (RhythmDBQueryModel *model)
+{
+	return query_model_chain_can_reorder (model);
+}
+
+gboolean
+rhythmdb_query_model_drop_text (RhythmDBQueryModel *model, GtkTreePath *dest,
+				GtkTreeViewDropPosition pos, gboolean uri_list, gboolean reorder_existing,
+				const char *text)
+{
+	return rhythmdb_query_model_receive_drop (model, dest, pos, uri_list, reorder_existing, text);
+}
+#endif
 
 static void
 rhythmdb_query_model_set_query (RhythmDBQueryResults *results, GPtrArray *query)

@@ -103,9 +103,9 @@ _rb_display_page_get_pending_children (RBDisplayPage *page)
 }
 
 /**
- * rb_display_age_receive_drag:
+ * rb_display_page_receive_drag:
  * @page: a #RBDisplayPage
- * @data: the selection data
+ * @data: the dropped data
  *
  * This is called when the user drags something to the page.
  * Depending on the drag data type, the data might be a list of
@@ -115,7 +115,7 @@ _rb_display_page_get_pending_children (RBDisplayPage *page)
  * Return value: TRUE if the page accepted the drag data
  */
 gboolean
-rb_display_page_receive_drag (RBDisplayPage *page, GtkSelectionData *data)
+rb_display_page_receive_drag (RBDisplayPage *page, RBDisplayPageDrop *data)
 {
 	RBDisplayPageClass *klass = RB_DISPLAY_PAGE_GET_CLASS (page);
 
@@ -123,6 +123,26 @@ rb_display_page_receive_drag (RBDisplayPage *page, GtkSelectionData *data)
 		return klass->receive_drag (page, data);
 	else
 		return FALSE;
+}
+
+const char *
+rb_display_page_drop_get_text (RBDisplayPageDrop *data)
+{
+#if GTK_MAJOR_VERSION >= 4
+	return data->text;
+#else
+	return (const char *) gtk_selection_data_get_data (data);
+#endif
+}
+
+gboolean
+rb_display_page_drop_has_format (RBDisplayPageDrop *data, const char *format)
+{
+#if GTK_MAJOR_VERSION >= 4
+	return g_strcmp0 (data->format, format) == 0;
+#else
+	return gtk_selection_data_get_data_type (data) == gdk_atom_intern (format, TRUE);
+#endif
 }
 
 /**

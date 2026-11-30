@@ -111,6 +111,7 @@ prepare_image (cairo_t *cr, cairo_pattern_t **save, GdkPixbuf *pixbuf)
 	}
 }
 
+#if GTK_MAJOR_VERSION < 4
 static void
 impl_realize (GtkWidget *widget)
 {
@@ -140,6 +141,8 @@ impl_realize (GtkWidget *widget)
 
 	gtk_widget_set_can_focus (widget, TRUE);
 }
+
+#endif
 
 static void
 draw_image (cairo_t *cr, int image_width, int image_height, int width, int height, cairo_extend_t extend, double alpha, gboolean border)
@@ -278,6 +281,18 @@ impl_draw (GtkWidget *widget, cairo_t *cr)
 	return TRUE;
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+impl_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
+{
+	graphene_rect_t bounds = GRAPHENE_RECT_INIT (0, 0, gtk_widget_get_width (widget), gtk_widget_get_height (widget));
+	cairo_t *cr = gtk_snapshot_append_cairo (snapshot, &bounds);
+
+	impl_draw (widget, cr);
+	cairo_destroy (cr);
+}
+#endif
+
 static gboolean
 impl_query_tooltip (GtkWidget *widget, int x, int y, gboolean keyboard_mode, GtkTooltip *tooltip)
 {
@@ -303,11 +318,67 @@ impl_query_tooltip (GtkWidget *widget, int x, int y, gboolean keyboard_mode, Gtk
 	} else if (full == scaled) {
 		return FALSE;
 	} else {
+#if GTK_MAJOR_VERSION >= 4
+		GdkTexture *texture = gdk_texture_new_for_pixbuf (full);
+
+		gtk_tooltip_set_icon (tooltip, GDK_PAINTABLE (texture));
+		g_object_unref (texture);
+#else
 		gtk_tooltip_set_icon (tooltip, full);
+#endif
 		return TRUE;
 	}
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+artwork_drop_cb (GtkDropTarget *target, const GValue *value, double x, double y, RBFadingImage *image)
+{
+	if (G_VALUE_HOLDS (value, GDK_TYPE_TEXTURE)) {
+		GdkTexture *texture = g_value_get_object (value);
+		GdkPixbuf *pixbuf = gdk_pixbuf_get_from_texture (texture);
+
+		if (pixbuf == NULL)
+			return FALSE;
+
+		g_signal_emit (image, signals[PIXBUF_DROPPED], 0, pixbuf);
+		g_object_unref (pixbuf);
+		return TRUE;
+	}
+
+	if (G_VALUE_HOLDS (value, GDK_TYPE_FILE_LIST)) {
+		GdkFileList *file_list = g_value_get_boxed (value);
+		GSList *files = gdk_file_list_get_files (file_list);
+		char *uri;
+
+		if (files == NULL)
+			return FALSE;
+
+		uri = g_file_get_uri (files->data);
+		g_slist_free (files);
+		g_signal_emit (image, signals[URI_DROPPED], 0, uri);
+		g_free (uri);
+		return TRUE;
+	}
+
+	return FALSE;
+}
+
+static GdkContentProvider *
+artwork_drag_prepare_cb (GtkDragSource *source, double x, double y, RBFadingImage *image)
+{
+	GdkContentProvider *provider;
+	GdkTexture *texture;
+
+	if (image->priv->current_full == NULL)
+		return NULL;
+
+	texture = gdk_texture_new_for_pixbuf (image->priv->current_full);
+	provider = gdk_content_provider_new_typed (GDK_TYPE_TEXTURE, texture);
+	g_object_unref (texture);
+	return provider;
+}
+#else
 static void
 impl_drag_data_received (GtkWidget *widget,
 			 GdkDragContext *context,
@@ -352,6 +423,8 @@ impl_drag_data_get (GtkWidget *widget, GdkDragContext *context, GtkSelectionData
 	/* might be nice if we could provide a uri here? */
 }
 
+
+#endif
 
 static void
 impl_finalize (GObject *object)
@@ -409,12 +482,31 @@ impl_constructed (GObject *object)
 
 	if (image->priv->fallback_icon != NULL) {
 		GError *error = NULL;
+#if GTK_MAJOR_VERSION >= 4
+		GtkIconTheme *theme = gtk_icon_theme_get_for_display (gtk_widget_get_display (GTK_WIDGET (image)));
+		GtkIconPaintable *icon = gtk_icon_theme_lookup_icon (theme, image->priv->fallback_icon,
+								    NULL, 48, 1, GTK_TEXT_DIR_NONE, 0);
+		GFile *file = gtk_icon_paintable_get_file (icon);
+
+		if (file != NULL) {
+			GFileInputStream *stream = g_file_read (file, NULL, &error);
+
+			if (stream != NULL) {
+				image->priv->fallback = gdk_pixbuf_new_from_stream_at_scale (G_INPUT_STREAM (stream),
+											   48, 48, TRUE, NULL, &error);
+				g_object_unref (stream);
+			}
+			g_object_unref (file);
+		}
+		g_object_unref (icon);
+#else
 		image->priv->fallback =
 			gtk_icon_theme_load_icon (gtk_icon_theme_get_default (),
 						  image->priv->fallback_icon,
 						  48,
 						  GTK_ICON_LOOKUP_FORCE_SIZE,
 						  &error);
+#endif
 		if (error != NULL) {
 			g_warning ("couldn't load fallback icon %s: %s", image->priv->fallback_icon, error->message);
 			g_clear_error (&error);
@@ -423,6 +515,22 @@ impl_constructed (GObject *object)
 
 	gtk_widget_set_has_tooltip (GTK_WIDGET (image), TRUE);
 
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GType types[] = { GDK_TYPE_TEXTURE, GDK_TYPE_FILE_LIST };
+		GtkDropTarget *target = gtk_drop_target_new (G_TYPE_INVALID, GDK_ACTION_COPY);
+		GtkDragSource *source = gtk_drag_source_new ();
+
+		gtk_drop_target_set_gtypes (target, types, G_N_ELEMENTS (types));
+		g_signal_connect (target, "drop", G_CALLBACK (artwork_drop_cb), image);
+		gtk_widget_add_controller (GTK_WIDGET (image), GTK_EVENT_CONTROLLER (target));
+
+		gtk_drag_source_set_actions (source, GDK_ACTION_COPY);
+		g_signal_connect (source, "prepare", G_CALLBACK (artwork_drag_prepare_cb), image);
+		gtk_widget_add_controller (GTK_WIDGET (image), GTK_EVENT_CONTROLLER (source));
+	}
+	gtk_widget_set_focusable (GTK_WIDGET (image), TRUE);
+#else
 	/* drag and drop target */
 	gtk_drag_dest_set (GTK_WIDGET (image), GTK_DEST_DEFAULT_ALL, NULL, 0, GDK_ACTION_COPY);
 	gtk_drag_dest_add_image_targets (GTK_WIDGET (image));
@@ -431,6 +539,7 @@ impl_constructed (GObject *object)
 	/* drag and drop source */
 	gtk_drag_source_set (GTK_WIDGET (image), GDK_BUTTON1_MASK, NULL, 0, GDK_ACTION_COPY);
 	gtk_drag_source_add_image_targets (GTK_WIDGET (image));
+#endif
 }
 
 
@@ -488,11 +597,15 @@ rb_fading_image_class_init (RBFadingImageClass *klass)
 	object_class->set_property = impl_set_property;
 	object_class->get_property = impl_get_property;
 
+	widget_class->query_tooltip = impl_query_tooltip;
+#if GTK_MAJOR_VERSION >= 4
+	widget_class->snapshot = impl_snapshot;
+#else
 	widget_class->realize = impl_realize;
 	widget_class->draw = impl_draw;
-	widget_class->query_tooltip = impl_query_tooltip;
 	widget_class->drag_data_get = impl_drag_data_get;
 	widget_class->drag_data_received = impl_drag_data_received;
+#endif
 
 	/**
 	 * RBFadingImage:fallback:

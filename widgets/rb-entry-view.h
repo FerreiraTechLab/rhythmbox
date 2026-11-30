@@ -90,7 +90,12 @@ struct _RBEntryView
 
 struct _RBEntryViewClass
 {
+#if GTK_MAJOR_VERSION >= 4
+	GtkBoxClass parent;
+#else
+	/* Keep the class layout used by existing GTK 3 plugins. */
 	GtkScrolledWindowClass parent;
+#endif
 
 	void (*entry_added)		(RBEntryView *view, RhythmDBEntry *entry);
 	void (*entry_deleted)		(RBEntryView *view, RhythmDBEntry *entry);
@@ -164,9 +169,11 @@ gboolean	rb_entry_view_get_entry_visible		(RBEntryView *view,
 void		rb_entry_view_scroll_to_entry		(RBEntryView *view,
 							 RhythmDBEntry *entry);
 
+#if GTK_MAJOR_VERSION < 4
 void		rb_entry_view_enable_drag_source	(RBEntryView *view,
 							 const GtkTargetEntry *targets,
 							 int n_targets);
+#endif
 
 void		rb_entry_view_get_sorting_order		(RBEntryView *view,
                                                          char       **column_name,

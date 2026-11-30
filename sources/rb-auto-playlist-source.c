@@ -76,7 +76,7 @@ static void rb_auto_playlist_source_get_property (GObject *object,
 						  GParamSpec *pspec);
 
 /* source methods */
-static gboolean impl_receive_drag (RBDisplayPage *page, GtkSelectionData *data);
+static gboolean impl_receive_drag (RBDisplayPage *page, RBDisplayPageDrop *data);
 static void impl_search (RBSource *source, RBSourceSearch *search, const char *cur_text, const char *new_text);
 static void impl_reset_filters (RBSource *asource);
 
@@ -527,13 +527,13 @@ impl_get_property_views (RBSource *source)
 }
 
 static RhythmDBPropType
-rb_auto_playlist_source_drag_atom_to_prop (GdkAtom smasher)
+rb_auto_playlist_source_drop_to_prop (RBDisplayPageDrop *data)
 {
-	if (smasher == gdk_atom_intern ("text/x-rhythmbox-album", TRUE))
+	if (rb_display_page_drop_has_format (data, "text/x-rhythmbox-album"))
 		return RHYTHMDB_PROP_ALBUM;
-	else if (smasher == gdk_atom_intern ("text/x-rhythmbox-artist", TRUE))
+	else if (rb_display_page_drop_has_format (data, "text/x-rhythmbox-artist"))
 		return RHYTHMDB_PROP_ARTIST;
-	else if (smasher == gdk_atom_intern ("text/x-rhythmbox-genre", TRUE))
+	else if (rb_display_page_drop_has_format (data, "text/x-rhythmbox-genre"))
 		return RHYTHMDB_PROP_GENRE;
 	else {
 		g_assert_not_reached ();
@@ -542,26 +542,23 @@ rb_auto_playlist_source_drag_atom_to_prop (GdkAtom smasher)
 }
 
 static gboolean
-impl_receive_drag (RBDisplayPage *page, GtkSelectionData *data)
+impl_receive_drag (RBDisplayPage *page, RBDisplayPageDrop *data)
 {
 	RBAutoPlaylistSource *source = RB_AUTO_PLAYLIST_SOURCE (page);
 
-	GdkAtom type;
 	GPtrArray *subquery = NULL;
 	gchar **names;
 	guint propid;
 	int i;
 	RhythmDB *db;
 
-	type = gtk_selection_data_get_data_type (data);
-
 	/* ignore URI and entry ID lists */
-	if (type == gdk_atom_intern ("text/uri-list", TRUE) ||
-	    type == gdk_atom_intern ("application/x-rhythmbox-entry", TRUE))
+	if (rb_display_page_drop_has_format (data, "text/uri-list") ||
+	    rb_display_page_drop_has_format (data, "application/x-rhythmbox-entry"))
 		return TRUE;
 
-	names = g_strsplit ((char *) gtk_selection_data_get_data (data), "\r\n", 0);
-	propid = rb_auto_playlist_source_drag_atom_to_prop (type);
+	names = g_strsplit (rb_display_page_drop_get_text (data), "\r\n", 0);
+	propid = rb_auto_playlist_source_drop_to_prop (data);
 
 	g_object_get (page, "db", &db, NULL);
 

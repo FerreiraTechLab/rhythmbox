@@ -105,7 +105,7 @@ static void sync_action_cb (GSimpleAction *action, GVariant *parameter, gpointer
 static void properties_action_cb (GSimpleAction *action, GVariant *parameter, gpointer data);
 static gboolean sync_idle_delete_entries (RBMediaPlayerSource *source);
 
-static gboolean impl_receive_drag (RBDisplayPage *page, GtkSelectionData *data);
+static gboolean impl_receive_drag (RBDisplayPage *page, RBDisplayPageDrop *data);
 static void impl_delete_thyself (RBDisplayPage *page);
 
 static char *impl_get_delete_label (RBSource *source);
@@ -1026,22 +1026,20 @@ get_db_for_source (RBSource *source)
 }
 
 gboolean
-impl_receive_drag (RBDisplayPage *page, GtkSelectionData *data)
+impl_receive_drag (RBDisplayPage *page, RBDisplayPageDrop *data)
 {
 	GList *entries;
 	RhythmDB *db;
-	char *type;
 
 	entries = NULL;
-	type = gdk_atom_name (gtk_selection_data_get_data_type (data));
         db = get_db_for_source (RB_SOURCE (page));
 
-	if (strcmp (type, "text/uri-list") == 0) {
+	if (rb_display_page_drop_has_format (data, "text/uri-list")) {
 		GList *list;
 		GList *i;
 
 		rb_debug ("parsing uri list");
-		list = rb_uri_list_parse ((const char *) gtk_selection_data_get_data (data));
+		list = rb_uri_list_parse (rb_display_page_drop_get_text (data));
 
 		for (i = list; i != NULL; i = g_list_next (i)) {
 			char *uri;
@@ -1063,12 +1061,12 @@ impl_receive_drag (RBDisplayPage *page, GtkSelectionData *data)
 			g_free (uri);
 		}
 		g_list_free (list);
-	} else if (strcmp (type, "application/x-rhythmbox-entry") == 0) {
+	} else if (rb_display_page_drop_has_format (data, "application/x-rhythmbox-entry")) {
 		char **list;
 		char **i;
 
 		rb_debug ("parsing entry ids");
-		list = g_strsplit ((const char*) gtk_selection_data_get_data (data), "\n", -1);
+		list = g_strsplit (rb_display_page_drop_get_text (data), "\n", -1);
 		for (i = list; *i != NULL; i++) {
 			RhythmDBEntry *entry;
 			gulong id;
@@ -1085,7 +1083,6 @@ impl_receive_drag (RBDisplayPage *page, GtkSelectionData *data)
 	}
 
 	g_object_unref (db);
-	g_free (type);
 
 	if (entries) {
 		entries = g_list_reverse (entries);

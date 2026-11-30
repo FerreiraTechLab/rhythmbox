@@ -80,7 +80,7 @@ static RBTrackTransferBatch *impl_paste (RBSource *asource, GList *entries);
 static void impl_delete_selected (RBSource *source);
 static void impl_search (RBSource *asource, RBSourceSearch *search, const char *cur_text, const char *new_text);
 static void impl_reset_filters (RBSource *asource);
-static gboolean impl_receive_drag (RBDisplayPage *page, GtkSelectionData *data);
+static gboolean impl_receive_drag (RBDisplayPage *page, RBDisplayPageDrop *data);
 static guint impl_want_uri (RBSource *source, const char *uri);
 
 static GPtrArray *construct_query_from_selection (RBStaticPlaylistSource *source);
@@ -629,21 +629,18 @@ rb_static_playlist_source_browser_changed_cb (RBLibraryBrowser *browser,
 }
 
 static gboolean
-impl_receive_drag (RBDisplayPage *page, GtkSelectionData *data)
+impl_receive_drag (RBDisplayPage *page, RBDisplayPageDrop *data)
 {
-	GdkAtom type;
 	GList *list;
 	RBStaticPlaylistSource *source = RB_STATIC_PLAYLIST_SOURCE (page);
 
-	type = gtk_selection_data_get_data_type (data);
-
-        if (type == gdk_atom_intern ("text/uri-list", TRUE) ||
-	    type == gdk_atom_intern ("application/x-rhythmbox-entry", TRUE)) {
-		list = rb_uri_list_parse ((char *)gtk_selection_data_get_data (data));
+        if (rb_display_page_drop_has_format (data, "text/uri-list") ||
+	    rb_display_page_drop_has_format (data, "application/x-rhythmbox-entry")) {
+		list = rb_uri_list_parse (rb_display_page_drop_get_text (data));
 		if (list == NULL)
 			return FALSE;
 
-		if (type == gdk_atom_intern ("text/uri-list", TRUE))
+		if (rb_display_page_drop_has_format (data, "text/uri-list"))
 			rb_static_playlist_source_add_uri_list (source, list);
 		else
 			rb_static_playlist_source_add_id_list (source, list);

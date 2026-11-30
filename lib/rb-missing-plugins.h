@@ -23,7 +23,7 @@
 #ifndef RB_MISSING_PLUGINS_H
 #define RB_MISSING_PLUGINS_H
 
-#include <shell/rb-shell.h>
+#include <gtk/gtk.h>
 
 G_BEGIN_DECLS
 

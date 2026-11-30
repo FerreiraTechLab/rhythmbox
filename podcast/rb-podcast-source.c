@@ -1108,12 +1108,12 @@ impl_handle_eos (RBSource *asource)
 
 
 static gboolean
-impl_receive_drag (RBDisplayPage *page, GtkSelectionData *selection_data)
+impl_receive_drag (RBDisplayPage *page, RBDisplayPageDrop *selection_data)
 {
 	GList *list, *i;
 	RBPodcastSource *source = RB_PODCAST_SOURCE (page);
 
-	list = rb_uri_list_parse ((const char *) gtk_selection_data_get_data (selection_data));
+	list = rb_uri_list_parse (rb_display_page_drop_get_text (selection_data));
 
 	for (i = list; i != NULL; i = i->next) {
 		char *uri = NULL;
@@ -1123,7 +1123,7 @@ impl_receive_drag (RBDisplayPage *page, GtkSelectionData *selection_data)
 			rb_podcast_manager_subscribe_feed (source->priv->podcast_mgr, uri, FALSE);
 		}
 
-		if (gtk_selection_data_get_data_type (selection_data) == gdk_atom_intern ("_NETSCAPE_URL", FALSE)) {
+		if (rb_display_page_drop_has_format (selection_data, "_NETSCAPE_URL")) {
 			i = i->next;
 		}
 	}

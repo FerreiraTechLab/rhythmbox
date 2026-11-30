@@ -31,10 +31,12 @@
 
 #include <gst/gst.h> /* for gst_registry_update */
 
-#include <gtk/gtk.h>
-
 #ifdef GDK_WINDOWING_X11
+#if GTK_MAJOR_VERSION >= 4
+#include <gdk/x11/gdkx.h>
+#else
 #include <gdk/gdkx.h>
+#endif
 #endif
 
 #include <string.h>
@@ -211,15 +213,21 @@ rb_missing_plugins_install (const char **details, gboolean ignore_blacklist, GCl
 
 	install_ctx = gst_install_plugins_context_new ();
 
-	if (parent_window != NULL && gtk_widget_get_realized (GTK_WIDGET (parent_window))) {
 #ifdef GDK_WINDOWING_X11
-		if (GDK_IS_X11_WINDOW (gtk_widget_get_window (GTK_WIDGET (parent_window)))) {
-			gulong xid = 0;
-			xid = gdk_x11_window_get_xid (gtk_widget_get_window (GTK_WIDGET (parent_window)));
-			gst_install_plugins_context_set_xid (install_ctx, xid);
-		}
+	if (parent_window != NULL && gtk_widget_get_realized (GTK_WIDGET (parent_window))) {
+#if GTK_MAJOR_VERSION >= 4
+		GdkSurface *surface = gtk_native_get_surface (GTK_NATIVE (parent_window));
+
+		if (GDK_IS_X11_SURFACE (surface))
+			gst_install_plugins_context_set_xid (install_ctx, gdk_x11_surface_get_xid (surface));
+#else
+		GdkWindow *window = gtk_widget_get_window (GTK_WIDGET (parent_window));
+
+		if (GDK_IS_X11_WINDOW (window))
+			gst_install_plugins_context_set_xid (install_ctx, gdk_x11_window_get_xid (window));
 #endif
 	}
+#endif
 
 	status = gst_install_plugins_async ((const gchar* const*) ctx->details, install_ctx,
 	                                    on_plugin_installation_done,
