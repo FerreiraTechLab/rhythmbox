@@ -75,6 +75,7 @@ enum
 
 static guint rb_display_page_model_signals[LAST_SIGNAL] = { 0 };
 
+#if GTK_MAJOR_VERSION < 4
 enum {
 	TARGET_PROPERTY,
 	TARGET_SOURCE,
@@ -98,14 +99,21 @@ static GtkTargetList *drag_target_list = NULL;
 static void rb_display_page_model_drag_dest_init (RbTreeDragDestIface *iface);
 static void rb_display_page_model_drag_source_init (RbTreeDragSourceIface *iface);
 
+#endif
+
 G_DEFINE_TYPE_EXTENDED (RBDisplayPageModel,
                         rb_display_page_model,
                         GTK_TYPE_TREE_MODEL_FILTER,
                         0,
+#if GTK_MAJOR_VERSION < 4
                         G_IMPLEMENT_INTERFACE (RB_TYPE_TREE_DRAG_SOURCE,
                                                rb_display_page_model_drag_source_init)
                         G_IMPLEMENT_INTERFACE (RB_TYPE_TREE_DRAG_DEST,
-                                               rb_display_page_model_drag_dest_init));
+                                               rb_display_page_model_drag_dest_init)
+#endif
+);
+
+#if GTK_MAJOR_VERSION < 4
 
 static gboolean
 rb_display_page_model_drag_data_received (RbTreeDragDest *drag_dest,
@@ -181,6 +189,8 @@ rb_display_page_model_row_drop_possible (RbTreeDragDest *drag_dest,
 						     dest, selection_data);
 }
 
+#endif
+
 static gboolean
 path_is_droppable (RBDisplayPageModel *model,
 		   GtkTreePath *dest)
@@ -207,6 +217,7 @@ path_is_droppable (RBDisplayPageModel *model,
 	return res;
 }
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean
 rb_display_page_model_row_drop_position (RbTreeDragDest   *drag_dest,
 					 GtkTreePath       *dest_path,
@@ -380,6 +391,8 @@ rb_display_page_model_drag_data_delete (RbTreeDragSource *drag_source,
 {
 	return TRUE;
 }
+
+#endif
 
 typedef struct _DisplayPageIter {
 	RBDisplayPage *page;
@@ -567,6 +580,148 @@ update_group_visibility (GtkTreeModel *model, GtkTreeIter *iter, RBDisplayPageMo
 }
 
 
+#if GTK_MAJOR_VERSION >= 4
+static const char *sidebar_formats[] = {
+	"text/x-rhythmbox-album",
+	"text/x-rhythmbox-artist",
+	"text/x-rhythmbox-genre",
+	"application/x-rhythmbox-entry",
+	"text/uri-list"
+};
+
+typedef struct {
+	RBDisplayPageModel *model;
+	GtkTreeRowReference *row;
+} SidebarDrop;
+
+static void
+sidebar_drop_free (gpointer data)
+{
+	SidebarDrop *drop = data;
+
+	g_clear_pointer (&drop->row, gtk_tree_row_reference_free);
+	g_object_unref (drop->model);
+	g_free (drop);
+}
+
+static gboolean
+sidebar_drop_text (const char *format, const char *text, gpointer data)
+{
+	SidebarDrop *drop = data;
+	RBDisplayPageDrop payload = { format, text };
+	RBDisplayPage *page = NULL;
+
+	if (drop->row != NULL) {
+		GtkTreeModel *model = GTK_TREE_MODEL (drop->model);
+		GtkTreePath *path = gtk_tree_row_reference_get_path (drop->row);
+		GtkTreeIter iter;
+
+		if (path == NULL)
+			return FALSE;
+		if (path_is_droppable (drop->model, path) && gtk_tree_model_get_iter (model, &iter, path))
+			gtk_tree_model_get (model, &iter, RB_DISPLAY_PAGE_MODEL_COLUMN_PAGE, &page, -1);
+		gtk_tree_path_free (path);
+		if (page == NULL)
+			return FALSE;
+	}
+
+	g_signal_emit (drop->model, rb_display_page_model_signals[DROP_RECEIVED], 0,
+		       page, GTK_TREE_VIEW_DROP_INTO_OR_BEFORE, &payload);
+	g_clear_object (&page);
+	return TRUE;
+}
+
+static const char *
+sidebar_drop_format (GtkTreeView *tree, GdkDrop *drop, double x, double y, GtkTreePath **path)
+{
+	GdkContentFormats *formats = gdk_drop_get_formats (drop);
+	GtkTreeModel *model = gtk_tree_view_get_model (tree);
+	const char *entry_format = "application/x-rhythmbox-entry";
+	const char *uri_format = "text/uri-list";
+	GtkTreeViewDropPosition position;
+	guint i;
+
+	*path = NULL;
+	if (gdk_content_formats_contain_mime_type (formats, "application/x-rhythmbox-source"))
+		return NULL;
+
+	gtk_tree_view_get_dest_row_at_pos (tree, x, y, path, &position);
+	if (*path != NULL) {
+		if (!path_is_droppable (RB_DISPLAY_PAGE_MODEL (model), *path))
+			return NULL;
+		if (gdk_content_formats_contain_mime_type (formats, entry_format))
+			return entry_format;
+		if (gdk_content_formats_contain_mime_type (formats, uri_format))
+			return uri_format;
+		return NULL;
+	}
+
+	for (i = 0; i < G_N_ELEMENTS (sidebar_formats); i++) {
+		if (gdk_content_formats_contain_mime_type (formats, sidebar_formats[i]))
+			return sidebar_formats[i];
+	}
+	return NULL;
+}
+
+static GdkDragAction
+sidebar_drop_action (GdkDrop *drop)
+{
+	GdkDragAction actions = gdk_drop_get_actions (drop);
+
+	if (actions & GDK_ACTION_COPY)
+		return GDK_ACTION_COPY;
+	return actions & GDK_ACTION_LINK;
+}
+
+static GdkDragAction
+sidebar_drag_motion (GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, GtkTreeView *tree)
+{
+	GtkTreePath *path;
+	const char *format = sidebar_drop_format (tree, drop, x, y, &path);
+	GdkDragAction action = format != NULL ? sidebar_drop_action (drop) : 0;
+
+	gtk_tree_view_set_drag_dest_row (tree, action != 0 ? path : NULL, GTK_TREE_VIEW_DROP_INTO_OR_BEFORE);
+	g_clear_pointer (&path, gtk_tree_path_free);
+	return action;
+}
+
+static void
+sidebar_drag_leave (GtkDropTargetAsync *target, GdkDrop *drop, GtkTreeView *tree)
+{
+	gtk_tree_view_set_drag_dest_row (tree, NULL, GTK_TREE_VIEW_DROP_INTO_OR_BEFORE);
+}
+
+static gboolean
+sidebar_drag_drop (GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, GtkTreeView *tree)
+{
+	GtkTreePath *path;
+	const char *format = sidebar_drop_format (tree, drop, x, y, &path);
+	GdkDragAction action = sidebar_drop_action (drop);
+	SidebarDrop *request;
+	GtkTreeModel *model;
+
+	sidebar_drag_leave (target, drop, tree);
+	if (format == NULL || action == 0) {
+		g_clear_pointer (&path, gtk_tree_path_free);
+		return FALSE;
+	}
+
+	model = gtk_tree_view_get_model (tree);
+	request = g_new0 (SidebarDrop, 1);
+	request->model = g_object_ref (RB_DISPLAY_PAGE_MODEL (model));
+	if (path != NULL) {
+		request->row = gtk_tree_row_reference_new (model, path);
+		gtk_tree_path_free (path);
+		if (request->row == NULL) {
+			sidebar_drop_free (request);
+			return FALSE;
+		}
+	}
+	rb_tree_dnd_read_text (drop, format, action, sidebar_drop_text, request, sidebar_drop_free);
+	return TRUE;
+}
+#endif
+
 /**
  * rb_display_page_model_set_dnd_targets:
  * @page_model: the #RBDisplayPageModel
@@ -578,6 +733,17 @@ void
 rb_display_page_model_set_dnd_targets (RBDisplayPageModel *display_page_model,
 				       GtkTreeView *treeview)
 {
+#if GTK_MAJOR_VERSION >= 4
+	GdkContentFormats *formats = gdk_content_formats_new (sidebar_formats, G_N_ELEMENTS (sidebar_formats));
+	GtkDropTargetAsync *target = gtk_drop_target_async_new (formats, GDK_ACTION_COPY | GDK_ACTION_LINK);
+
+	rb_tree_dnd_enable_drop_indicator (treeview);
+	g_signal_connect_object (target, "drag-enter", G_CALLBACK (sidebar_drag_motion), treeview, 0);
+	g_signal_connect_object (target, "drag-motion", G_CALLBACK (sidebar_drag_motion), treeview, 0);
+	g_signal_connect_object (target, "drag-leave", G_CALLBACK (sidebar_drag_leave), treeview, 0);
+	g_signal_connect_object (target, "drop", G_CALLBACK (sidebar_drag_drop), treeview, 0);
+	gtk_widget_add_controller (GTK_WIDGET (treeview), GTK_EVENT_CONTROLLER (target));
+#else
 	int n_targets = G_N_ELEMENTS (dnd_targets);
 
 	rb_tree_dnd_add_drag_dest_support (treeview,
@@ -589,6 +755,7 @@ rb_display_page_model_set_dnd_targets (RBDisplayPageModel *display_page_model,
 					     GDK_BUTTON1_MASK,
 					     dnd_targets, n_targets,
 					     GDK_ACTION_COPY);
+#endif
 }
 
 
@@ -866,11 +1033,14 @@ rb_display_page_model_new (void)
 static void
 rb_display_page_model_init (RBDisplayPageModel *model)
 {
+#if GTK_MAJOR_VERSION < 4
 	if (!drag_target_list) {
 		drag_target_list = gtk_target_list_new (dnd_targets, G_N_ELEMENTS (dnd_targets));
 	}
+#endif
 }
 
+#if GTK_MAJOR_VERSION < 4
 static void
 rb_display_page_model_drag_dest_init (RbTreeDragDestIface *iface)
 {
@@ -887,6 +1057,8 @@ rb_display_page_model_drag_source_init (RbTreeDragSourceIface *iface)
 	iface->rb_drag_data_get = rb_display_page_model_drag_data_get;
 	iface->rb_drag_data_delete = rb_display_page_model_drag_data_delete;
 }
+
+#endif
 
 static void
 rb_display_page_model_class_init (RBDisplayPageModelClass *klass)

@@ -76,6 +76,8 @@ void		rb_search_entry_grab_focus (RBSearchEntry *entry);
 
 void		rb_search_entry_set_mnemonic (RBSearchEntry *entry, gboolean enable);
 
+const char *rb_search_entry_get_text (RBSearchEntry *entry);
+
 G_END_DECLS
 
 #endif /* __RB_SEARCH_ENTRY_H */

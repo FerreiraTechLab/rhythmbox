@@ -386,7 +386,9 @@ rb_audioscrobbler_radio_source_constructed (GObject *object)
 	RhythmDB *db;
 	GtkWidget *main_vbox;
 	GtkWidget *error_info_bar_content_area;
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 	RBSourceToolbar *toolbar;
 
 	RB_CHAIN_GOBJECT_METHOD (rb_audioscrobbler_radio_source_parent_class, constructed, object);
@@ -396,7 +398,9 @@ rb_audioscrobbler_radio_source_constructed (GObject *object)
 	g_object_get (shell,
 		      "db", &db,
 		      "shell-player", &shell_player,
+#if GTK_MAJOR_VERSION < 4
 		      "accel-group", &accel_group,
+#endif
 		      NULL);
 
 	source->priv->art_store = rb_ext_db_new ("album-art");
@@ -406,7 +410,11 @@ rb_audioscrobbler_radio_source_constructed (GObject *object)
 	gtk_container_add (GTK_CONTAINER (source), main_vbox);
 
 	/* toolbar */
+#if GTK_MAJOR_VERSION >= 4
+	toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source));
+#else
 	toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source), accel_group);
+#endif
 	gtk_box_pack_start (GTK_BOX (main_vbox), GTK_WIDGET (toolbar), FALSE, FALSE, 0);
 	gtk_widget_show_all (GTK_WIDGET (toolbar));
 
@@ -449,7 +457,9 @@ rb_audioscrobbler_radio_source_constructed (GObject *object)
 	g_object_unref (shell);
 	g_object_unref (shell_player);
 	g_object_unref (db);
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (accel_group);
+#endif
 }
 
 static void

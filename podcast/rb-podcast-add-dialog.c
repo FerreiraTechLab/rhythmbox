@@ -693,6 +693,19 @@ impl_close (RBPodcastAddDialog *dialog)
 	g_signal_emit (dialog, signals[CLOSED], 0);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+set_initial_paned_position (GtkWidget *paned, GdkFrameClock *clock, gpointer data)
+{
+	int height = gtk_widget_get_height (paned);
+
+	if (height == 0)
+		return G_SOURCE_CONTINUE;
+
+	gtk_paned_set_position (GTK_PANED (paned), height / 2);
+	return G_SOURCE_REMOVE;
+}
+#else
 static gboolean
 set_paned_position (GtkWidget *paned)
 {
@@ -709,6 +722,8 @@ paned_size_allocate_cb (GtkWidget *widget, GdkRectangle *allocation, RBPodcastAd
 		g_idle_add ((GSourceFunc) set_paned_position, g_object_ref (widget));
 	}
 }
+
+#endif
 
 static void
 episode_entry_activated_cb (RBEntryView *entry_view, RhythmDBEntry *entry, RBPodcastAddDialog *dialog)
@@ -742,15 +757,25 @@ impl_constructed (GObject *object)
 
 	g_object_get (dialog->priv->shell, "db", &dialog->priv->db, NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load ("podcast-add-dialog-gtk4.ui", NULL);
+#else
 	builder = rb_builder_load ("podcast-add-dialog.ui", NULL);
+#endif
 
 	dialog->priv->info_bar_message = gtk_label_new ("");
 	dialog->priv->info_bar = gtk_info_bar_new ();
+#if GTK_MAJOR_VERSION >= 4
+	gtk_info_bar_add_child (GTK_INFO_BAR (dialog->priv->info_bar), dialog->priv->info_bar_message);
+	gtk_widget_hide (dialog->priv->info_bar);
+	gtk_box_append (GTK_BOX (dialog), dialog->priv->info_bar);
+#else
 	g_object_set (dialog->priv->info_bar, "spacing", 0, NULL);
 	gtk_container_add (GTK_CONTAINER (gtk_info_bar_get_content_area (GTK_INFO_BAR (dialog->priv->info_bar))),
 			   dialog->priv->info_bar_message);
 	gtk_widget_set_no_show_all (dialog->priv->info_bar, TRUE);
 	gtk_box_pack_start (GTK_BOX (dialog), dialog->priv->info_bar, FALSE, FALSE, 0);
+#endif
 	gtk_widget_show (dialog->priv->info_bar_message);
 
 	dialog->priv->subscribe_button = GTK_WIDGET (gtk_builder_get_object (builder, "subscribe-button"));
@@ -769,8 +794,13 @@ impl_constructed (GObject *object)
 	g_object_set (dialog->priv->search_entry,"explicit-mode", TRUE, NULL);
 	g_signal_connect (dialog->priv->search_entry, "search", G_CALLBACK (search_cb), dialog);
 	g_signal_connect (dialog->priv->search_entry, "activate", G_CALLBACK (search_cb), dialog);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (gtk_builder_get_object (builder, "search-entry-box")),
+			GTK_WIDGET (dialog->priv->search_entry));
+#else
 	gtk_container_add (GTK_CONTAINER (gtk_builder_get_object (builder, "search-entry-box")),
 			   GTK_WIDGET (dialog->priv->search_entry));
+#endif
 
 	g_signal_connect (gtk_builder_get_object (builder, "close-button"),
 			  "clicked",
@@ -816,15 +846,26 @@ impl_constructed (GObject *object)
 	gtk_tree_view_append_column (GTK_TREE_VIEW (dialog->priv->feed_view), column);
 
 	overlay = GTK_WIDGET (gtk_builder_get_object (builder, "overlay"));
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_add_events (overlay, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
+#endif
 	dialog->priv->feed_status = nautilus_floating_bar_new (NULL, NULL, FALSE);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_hide (dialog->priv->feed_status);
+#else
 	gtk_widget_set_no_show_all (dialog->priv->feed_status, TRUE);
+#endif
 	gtk_widget_set_halign (dialog->priv->feed_status, GTK_ALIGN_END);
 	gtk_widget_set_valign (dialog->priv->feed_status, GTK_ALIGN_END);
 	gtk_overlay_add_overlay (GTK_OVERLAY (overlay), dialog->priv->feed_status);
 
 	widget = GTK_WIDGET (gtk_builder_get_object (builder, "podcast-add-dialog"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (widget, TRUE);
+	gtk_box_append (GTK_BOX (dialog), widget);
+#else
 	gtk_box_pack_start (GTK_BOX (dialog), widget, TRUE, TRUE, 0);
+#endif
 
 	/* set up episode view */
 	g_object_get (dialog->priv->shell, "shell-player", &shell_player, NULL);
@@ -880,6 +921,12 @@ impl_constructed (GObject *object)
 	g_object_unref (query_model);
 
 	paned = GTK_WIDGET (gtk_builder_get_object (builder, "paned"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_paned_set_end_child (GTK_PANED (paned), GTK_WIDGET (episodes));
+	gtk_paned_set_resize_end_child (GTK_PANED (paned), TRUE);
+	gtk_paned_set_shrink_end_child (GTK_PANED (paned), FALSE);
+	gtk_widget_add_tick_callback (paned, set_initial_paned_position, NULL, NULL);
+#else
 	g_signal_connect (paned, "size-allocate", G_CALLBACK (paned_size_allocate_cb), dialog);
 	gtk_paned_pack2 (GTK_PANED (paned),
 			 GTK_WIDGET (episodes),
@@ -887,6 +934,7 @@ impl_constructed (GObject *object)
 			 FALSE);
 
 	gtk_widget_show_all (GTK_WIDGET (dialog));
+#endif
 	g_object_unref (builder);
 }
 
@@ -991,11 +1039,15 @@ rb_podcast_add_dialog_class_init (RBPodcastAddDialogClass *klass)
 
 	g_type_class_add_private (object_class, sizeof (RBPodcastAddDialogPrivate));
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_class_add_binding_signal (GTK_WIDGET_CLASS (klass), GDK_KEY_Escape, 0, "close", NULL);
+#else
 	gtk_binding_entry_add_signal (gtk_binding_set_by_class (klass),
 				      GDK_KEY_Escape,
 				      0,
 				      "close",
 				      0);
+#endif
 }
 
 void
@@ -1015,6 +1067,15 @@ rb_podcast_add_dialog_reset (RBPodcastAddDialog *dialog, const char *text, gbool
 		rb_search_entry_grab_focus (dialog->priv->search_entry);
 	}
 }
+
+#if GTK_MAJOR_VERSION >= 4
+void
+rb_podcast_add_dialog_prefill (RBPodcastAddDialog *dialog, const char *text)
+{
+	if (rb_search_entry_get_text (dialog->priv->search_entry)[0] == '\0')
+		rb_search_entry_set_text (dialog->priv->search_entry, text);
+}
+#endif
 
 GtkWidget *
 rb_podcast_add_dialog_new (RBShell *shell, RBPodcastManager *podcast_mgr)

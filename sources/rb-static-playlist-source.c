@@ -231,7 +231,9 @@ rb_static_playlist_source_constructed (GObject *object)
 	RBEntryView *songs;
 	RBShell *shell;
 	RhythmDBEntryType *entry_type;
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 	GtkWidget *grid;
 	GtkWidget *paned;
 	GMenu *section;
@@ -260,7 +262,9 @@ rb_static_playlist_source_constructed (GObject *object)
 	priv->default_search = rb_source_search_basic_new (RHYTHMDB_PROP_SEARCH_MATCH, NULL);
 
 	g_object_get (source, "shell", &shell, NULL);
+#if GTK_MAJOR_VERSION < 4
 	g_object_get (shell, "accel-group", &accel_group, NULL);
+#endif
 	g_object_unref (shell);
 
 	g_object_get (source, "entry-type", &entry_type, NULL);
@@ -286,8 +290,14 @@ rb_static_playlist_source_constructed (GObject *object)
 	gtk_paned_pack2 (GTK_PANED (paned), GTK_WIDGET (songs), TRUE, FALSE);
 
 	/* set up search box / toolbar */
+#if GTK_MAJOR_VERSION >= 4
+	priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source));
+#else
 	priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source), accel_group);
+#endif
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (accel_group);
+#endif
 
 	priv->search_action = rb_source_create_search_action (RB_SOURCE (source));
 	g_action_change_state (priv->search_action, g_variant_new_string ("search-match"));

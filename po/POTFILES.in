@@ -30,10 +30,14 @@ data/ui/playlist-save.ui
 data/ui/playlist-toolbar.ui
 data/ui/plugin-prefs.ui
 data/ui/podcast-add-dialog.ui
+data/ui/podcast-add-dialog-gtk4.ui
 data/ui/podcast-feed-properties.ui
+data/ui/podcast-feed-properties-gtk4.ui
 data/ui/podcast-popups.ui
 data/ui/podcast-prefs.ui
+data/ui/podcast-prefs-gtk4.ui
 data/ui/podcast-properties.ui
+data/ui/podcast-properties-gtk4.ui
 data/ui/podcast-toolbar.ui
 data/ui/queue-popups.ui
 data/ui/queue-toolbar.ui

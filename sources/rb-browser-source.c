@@ -274,7 +274,9 @@ rb_browser_source_constructed (GObject *object)
 	RBBrowserSourceClass *klass;
 	RBShell *shell;
 	GObject *shell_player;
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 	RhythmDBEntryType *entry_type;
 	GtkWidget *content;
 	GtkWidget *paned;
@@ -297,7 +299,9 @@ rb_browser_source_constructed (GObject *object)
 	g_object_get (shell,
 		      "db", &source->priv->db,
 		      "shell-player", &shell_player,
+#if GTK_MAJOR_VERSION < 4
 		      "accel-group", &accel_group,
+#endif
 		      NULL);
 
 	_rb_add_display_page_actions (G_ACTION_MAP (g_application_get_default ()),
@@ -395,7 +399,11 @@ rb_browser_source_constructed (GObject *object)
 	gtk_paned_pack2 (GTK_PANED (paned), GTK_WIDGET (source->priv->songs), TRUE, FALSE);
 
 	/* set up toolbar */
+#if GTK_MAJOR_VERSION >= 4
+	source->priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source));
+#else
 	source->priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source), accel_group);
+#endif
 	rb_source_toolbar_add_search_entry_menu (source->priv->toolbar, G_MENU_MODEL (source->priv->search_popup), source->priv->search_action);
 
 	content = gtk_grid_new ();
@@ -429,7 +437,9 @@ rb_browser_source_constructed (GObject *object)
 
 	g_object_unref (entry_type);
 	g_object_unref (shell_player);
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (accel_group);
+#endif
 }
 
 static void

@@ -163,7 +163,11 @@ error_dialog_response_cb (GtkDialog *dialog, int response, RBPodcastMainSource *
 		g_object_unref (pd);
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 }
 
 static void
@@ -174,6 +178,7 @@ feed_update_status_cb (RBPodcastManager *mgr, const char *url, RBPodcastFeedUpda
 	RBShell *shell;
 	char *nice_error;
 	GtkWidget *dialog;
+	GtkWindow *parent;
 	RhythmDB *db;
 
 	source = data;
@@ -188,7 +193,12 @@ feed_update_status_cb (RBPodcastManager *mgr, const char *url, RBPodcastFeedUpda
 		 * ask if the user wants to add it anyway; if it already
 		 * exists, there's nothing to do besides reporting the error.
 		 */
-		dialog = gtk_message_dialog_new (GTK_WINDOW (gtk_widget_get_toplevel (GTK_WIDGET (source))),
+#if GTK_MAJOR_VERSION >= 4
+		parent = GTK_WINDOW (gtk_widget_get_root (GTK_WIDGET (source)));
+#else
+		parent = GTK_WINDOW (gtk_widget_get_toplevel (GTK_WIDGET (source)));
+#endif
+		dialog = gtk_message_dialog_new (parent,
 						 GTK_DIALOG_DESTROY_WITH_PARENT,
 						 GTK_MESSAGE_ERROR,
 						 (entry != NULL) ? GTK_BUTTONS_OK : GTK_BUTTONS_YES_NO,
@@ -205,12 +215,18 @@ feed_update_status_cb (RBPodcastManager *mgr, const char *url, RBPodcastFeedUpda
 		g_free (nice_error);
 
 		gtk_window_set_title (GTK_WINDOW (dialog), "");
+#if GTK_MAJOR_VERSION < 4
 		gtk_container_set_border_width (GTK_CONTAINER (dialog), 6);
+#endif
 
 		g_object_set_data_full (G_OBJECT (dialog), "feed-url", g_strdup (url), g_free);
 		g_signal_connect (dialog, "response", G_CALLBACK (error_dialog_response_cb), source);
 
+#if GTK_MAJOR_VERSION >= 4
+		gtk_window_present (GTK_WINDOW (dialog));
+#else
 		gtk_widget_show_all (dialog);
+#endif
 
 		break;
 
@@ -225,6 +241,72 @@ feed_update_status_cb (RBPodcastManager *mgr, const char *url, RBPodcastFeedUpda
 	g_object_unref (db);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+podcast_folder_label (GtkButton *button, GFile *folder)
+{
+	char *name = g_file_get_parse_name (folder);
+
+	gtk_button_set_label (button, name);
+	g_free (name);
+}
+
+static void
+podcast_folder_response (GtkNativeDialog *dialog, int response, GtkButton *button)
+{
+	if (response == GTK_RESPONSE_ACCEPT) {
+		GFile *folder = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (dialog));
+
+		if (folder != NULL) {
+			GSettings *settings = g_settings_new (PODCAST_SETTINGS_SCHEMA);
+			char *uri = g_file_get_uri (folder);
+
+			if (g_settings_set_string (settings, PODCAST_DOWNLOAD_DIR_KEY, uri))
+				podcast_folder_label (button, folder);
+			g_free (uri);
+			g_object_unref (settings);
+			g_object_unref (folder);
+		}
+	}
+	gtk_widget_set_sensitive (GTK_WIDGET (button), TRUE);
+	g_object_unref (dialog);
+}
+
+static void
+podcast_select_folder (GtkButton *button, RBPodcastMainSource *source)
+{
+	GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (button));
+	GtkFileChooserNative *dialog;
+	RBPodcastManager *manager;
+	char *uri;
+	GFile *folder;
+	const char *music_dir = rb_music_dir ();
+
+	dialog = gtk_file_chooser_native_new (_("Select Folder For Podcasts"),
+					      GTK_IS_WINDOW (root) ? GTK_WINDOW (root) : NULL,
+					      GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, NULL, NULL);
+	gtk_native_dialog_set_modal (GTK_NATIVE_DIALOG (dialog), TRUE);
+	g_object_get (source, "podcast-manager", &manager, NULL);
+	uri = rb_podcast_manager_get_podcast_dir (manager);
+	folder = g_file_new_for_uri (uri);
+	gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (dialog), folder, NULL);
+	g_object_unref (folder);
+	g_free (uri);
+	g_object_unref (manager);
+
+	if (music_dir != NULL) {
+		GFile *music = g_file_new_for_path (music_dir);
+
+		gtk_file_chooser_add_shortcut_folder (GTK_FILE_CHOOSER (dialog), music, NULL);
+		g_object_unref (music);
+	}
+
+	gtk_widget_set_sensitive (GTK_WIDGET (button), FALSE);
+	g_object_set_data_full (G_OBJECT (dialog), "folder-button", g_object_ref (button), g_object_unref);
+	g_signal_connect (dialog, "response", G_CALLBACK (podcast_folder_response), button);
+	gtk_native_dialog_show (GTK_NATIVE_DIALOG (dialog));
+}
+#else
 static void
 rb_podcast_main_source_btn_file_change_cb (GtkFileChooserButton *widget, RBPodcastSource *source)
 {
@@ -240,6 +322,8 @@ rb_podcast_main_source_btn_file_change_cb (GtkFileChooserButton *widget, RBPodca
 	g_object_unref (settings);
 }
 
+#endif
+
 static GtkWidget *
 impl_get_config_widget (RBDisplayPage *page, RBShellPreferences *prefs)
 {
@@ -254,28 +338,45 @@ impl_get_config_widget (RBDisplayPage *page, RBShellPreferences *prefs)
 	if (source->priv->config_widget)
 		return source->priv->config_widget;
 
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load ("podcast-prefs-gtk4.ui", source);
+#else
 	builder = rb_builder_load ("podcast-prefs.ui", source);
-	source->priv->config_widget = GTK_WIDGET (gtk_builder_get_object (builder, "podcast_vbox"));
+#endif
+	source->priv->config_widget = GTK_WIDGET (g_object_ref (gtk_builder_get_object (builder, "podcast_vbox")));
 
 	btn_file = GTK_WIDGET (gtk_builder_get_object (builder, "location_chooser"));
+#if GTK_MAJOR_VERSION < 4
 	gtk_file_chooser_add_shortcut_folder (GTK_FILE_CHOOSER (btn_file),
 					      rb_music_dir (),
 					      NULL);
+
+#endif
 
 	g_object_get (source,
 		      "podcast-manager", &podcast_mgr,
 		      NULL);
 	download_dir = rb_podcast_manager_get_podcast_dir (podcast_mgr);
 
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GFile *folder = g_file_new_for_uri (download_dir);
+
+		podcast_folder_label (GTK_BUTTON (btn_file), folder);
+		g_object_unref (folder);
+	}
+	g_signal_connect_object (btn_file, "clicked", G_CALLBACK (podcast_select_folder), source, 0);
+#else
 	gtk_file_chooser_set_current_folder_uri (GTK_FILE_CHOOSER (btn_file),
 						 download_dir);
-	g_object_unref (podcast_mgr);
-	g_free (download_dir);
 
 	g_signal_connect_object (btn_file,
 				 "selection-changed",
 				 G_CALLBACK (rb_podcast_main_source_btn_file_change_cb),
 				 source, 0);
+#endif
+	g_object_unref (podcast_mgr);
+	g_free (download_dir);
 
 	update_interval = GTK_WIDGET (gtk_builder_get_object (builder, "update_interval"));
 	g_object_set (update_interval, "id-column", 1, NULL);
@@ -286,6 +387,7 @@ impl_get_config_widget (RBDisplayPage *page, RBShellPreferences *prefs)
 			 G_SETTINGS_BIND_DEFAULT);
 	g_object_unref (settings);
 
+	g_object_unref (builder);
 	return source->priv->config_widget;
 }
 

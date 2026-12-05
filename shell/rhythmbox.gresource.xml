@@ -31,10 +31,14 @@
 		<file preprocess="xml-stripblanks">ui/playlist-toolbar.ui</file>
 		<file preprocess="xml-stripblanks">ui/plugin-prefs.ui</file>
 		<file preprocess="xml-stripblanks">ui/podcast-add-dialog.ui</file>
+		<file preprocess="xml-stripblanks">ui/podcast-add-dialog-gtk4.ui</file>
 		<file preprocess="xml-stripblanks">ui/podcast-feed-properties.ui</file>
+		<file preprocess="xml-stripblanks">ui/podcast-feed-properties-gtk4.ui</file>
 		<file preprocess="xml-stripblanks">ui/podcast-popups.ui</file>
 		<file preprocess="xml-stripblanks">ui/podcast-prefs.ui</file>
+		<file preprocess="xml-stripblanks">ui/podcast-prefs-gtk4.ui</file>
 		<file preprocess="xml-stripblanks">ui/podcast-properties.ui</file>
+		<file preprocess="xml-stripblanks">ui/podcast-properties-gtk4.ui</file>
 		<file preprocess="xml-stripblanks">ui/podcast-toolbar.ui</file>
 		<file preprocess="xml-stripblanks">ui/queue-popups.ui</file>
 		<file preprocess="xml-stripblanks">ui/queue-toolbar.ui</file>

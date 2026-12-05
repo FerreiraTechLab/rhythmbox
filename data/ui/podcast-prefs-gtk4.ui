@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkListStore" id="interval-values">
+    <columns>
+      <column type="gchararray" />
+      <column type="gchararray" />
+    </columns>
+    <data>
+      <row>
+        <col id="0" translatable="yes">Every hour</col>
+        <col id="1">hourly</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">Every day</col>
+        <col id="1">daily</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">Every week</col>
+        <col id="1">weekly</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">Manually</col>
+        <col id="1">manual</col>
+      </row>
+    </data>
+  </object>
+  <object class="GtkBox" id="podcast_vbox">
+    <property name="valign">start</property>
+    <property name="orientation">vertical</property>
+    <property name="spacing">6</property>
+    <property name="margin-top">12</property>
+    <property name="margin-bottom">12</property>
+    <property name="margin-start">12</property>
+    <property name="margin-end">12</property>
+    <child>
+      <object class="GtkLabel" id="download_manager_label">
+        <property name="visible">True</property>
+        <property name="can_focus">False</property>
+        <property name="xalign">0</property>
+        <property name="label" translatable="yes">Podcast Downloads</property>
+        <attributes>
+          <attribute name="weight" value="bold" />
+        </attributes>
+      </object>
+    </child>
+    <child>
+      <object class="GtkGrid">
+        <property name="row-spacing">6</property>
+        <property name="column-spacing">12</property>
+        <property name="margin-start">12</property>
+        <child>
+          <object class="GtkLabel" id="label18">
+            <property name="xalign">0</property>
+            <property name="label" translatable="yes">_Download location:</property>
+            <property name="use_underline">True</property>
+            <property name="justify">right</property>
+            <property name="mnemonic_widget">location_chooser</property>
+            <layout>
+              <property name="column">0</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkButton" id="location_chooser">
+            <property name="hexpand">true</property>
+            <layout>
+              <property name="column">1</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="label19">
+            <property name="xalign">0</property>
+            <property name="label" translatable="yes">Check for _new episodes:</property>
+            <property name="use_underline">True</property>
+            <property name="mnemonic_widget">update_interval</property>
+            <layout>
+              <property name="column">0</property>
+              <property name="row">1</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkComboBox" id="update_interval">
+            <property name="hexpand">True</property>
+            <property name="model">interval-values</property>
+            <child>
+              <object class="GtkCellRendererText" id="renderer1" />
+              <attributes>
+                <attribute name="text">0</attribute>
+              </attributes>
+            </child>
+            <layout>
+              <property name="column">1</property>
+              <property name="row">1</property>
+            </layout>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>

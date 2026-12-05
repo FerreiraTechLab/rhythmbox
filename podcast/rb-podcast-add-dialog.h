@@ -68,6 +68,10 @@ GtkWidget *     rb_podcast_add_dialog_new		(RBShell *shell, RBPodcastManager *po
 
 void		rb_podcast_add_dialog_reset		(RBPodcastAddDialog *dialog, const char *text, gboolean load);
 
+#if GTK_MAJOR_VERSION >= 4
+void rb_podcast_add_dialog_prefill (RBPodcastAddDialog *dialog, const char *text);
+#endif
+
 G_END_DECLS
 
 #endif /* RB_PODCAST_ADD_DIALOG_H */

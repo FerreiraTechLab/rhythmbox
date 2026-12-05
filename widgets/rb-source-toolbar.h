@@ -59,8 +59,12 @@ struct _RBSourceToolbarClass
 
 GType		rb_source_toolbar_get_type 		(void);
 
+#if GTK_MAJOR_VERSION >= 4
+RBSourceToolbar *rb_source_toolbar_new (RBDisplayPage *page);
+#else
 RBSourceToolbar *rb_source_toolbar_new 			(RBDisplayPage *page,
 							 GtkAccelGroup *accel_group);
+#endif
 
 void		rb_source_toolbar_add_search_entry_menu	(RBSourceToolbar *toolbar,
 							 GMenuModel *search_menu,

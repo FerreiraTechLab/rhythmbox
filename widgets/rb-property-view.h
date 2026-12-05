@@ -51,14 +51,22 @@ typedef struct RBPropertyViewPrivate RBPropertyViewPrivate;
 
 struct _RBPropertyView
 {
+#if GTK_MAJOR_VERSION >= 4
+	GtkBox parent;
+#else
 	GtkScrolledWindow parent;
+#endif
 
 	RBPropertyViewPrivate *priv;
 };
 
 struct _RBPropertyViewClass
 {
+#if GTK_MAJOR_VERSION >= 4
+	GtkBoxClass parent;
+#else
 	GtkScrolledWindowClass parent;
+#endif
 
 	void (*property_selected)	(RBPropertyView *view, const char *name);
 	void (*properties_selected)	(RBPropertyView *view, GList *properties);

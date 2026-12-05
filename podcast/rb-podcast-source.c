@@ -53,6 +53,7 @@
 #include "rb-property-view.h"
 #include "rb-util.h"
 #include "rb-file-helpers.h"
+#include "rb-tree-dnd.h"
 #include "rb-dialog.h"
 #include "rb-podcast-properties-dialog.h"
 #include "rb-feed-podcast-properties-dialog.h"
@@ -105,14 +106,23 @@ struct _RBPodcastSourcePrivate
 	GMenuModel *episode_popup;
 	GMenuModel *search_popup;
 	GAction *search_action;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *feed_popover;
+	GtkWidget *episode_popover;
+	GCancellable *clipboard_read;
+#endif
 };
 
 
+#if GTK_MAJOR_VERSION >= 4
+static const char *podcast_drop_formats[] = { "text/uri-list", "_NETSCAPE_URL" };
+#else
 static const GtkTargetEntry posts_view_drag_types[] = {
 	{  "text/uri-list", 0, 0 },
 	{  "_NETSCAPE_URL", 0, 1 },
 	{  "application/rss+xml", 0, 2 },
 };
+#endif
 
 enum
 {
@@ -134,6 +144,40 @@ podcast_posts_view_sort_order_changed_cb (GObject *object,
 	rb_entry_view_resort_model (RB_ENTRY_VIEW (object));
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+podcast_popup (GtkWidget **popover, GMenuModel *menu, GtkWidget *anchor)
+{
+	GtkNative *native = gtk_widget_get_native (anchor);
+	GdkSeat *seat = gdk_display_get_default_seat (gtk_widget_get_display (anchor));
+	GdkDevice *pointer = seat != NULL ? gdk_seat_get_pointer (seat) : NULL;
+	GdkRectangle position = { gtk_widget_get_width (anchor) / 2, gtk_widget_get_height (anchor) / 2, 1, 1 };
+	double x, y;
+
+	if (native != NULL && pointer != NULL &&
+	    gdk_device_get_surface_at_position (pointer, &x, &y) == gtk_native_get_surface (native)) {
+		graphene_point_t point;
+		double offset_x, offset_y;
+
+		gtk_native_get_surface_transform (native, &offset_x, &offset_y);
+		point = GRAPHENE_POINT_INIT (x + offset_x, y + offset_y);
+		if (gtk_widget_compute_point (GTK_WIDGET (native), anchor, &point, &point) &&
+		    point.x >= 0 && point.x < gtk_widget_get_width (anchor) &&
+		    point.y >= 0 && point.y < gtk_widget_get_height (anchor)) {
+			position.x = point.x;
+			position.y = point.y;
+		}
+	}
+
+	if (*popover == NULL) {
+		*popover = gtk_popover_menu_new_from_model (menu);
+		gtk_widget_set_parent (*popover, anchor);
+	}
+	gtk_popover_set_pointing_to (GTK_POPOVER (*popover), &position);
+	gtk_popover_popup (GTK_POPOVER (*popover));
+}
+#endif
+
 static void
 podcast_posts_show_popup_cb (RBEntryView *view,
 			     gboolean over_entry,
@@ -143,7 +187,9 @@ podcast_posts_show_popup_cb (RBEntryView *view,
 	GList *entries, *l;
 	gboolean downloadable = FALSE;
 	gboolean cancellable = FALSE;
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *menu;
+#endif
 	GActionMap *map;
 
 	entries = rb_entry_view_get_selected_entries (view);
@@ -168,9 +214,13 @@ podcast_posts_show_popup_cb (RBEntryView *view,
 	action = g_action_map_lookup_action (map, "podcast-cancel-download");
 	g_simple_action_set_enabled (G_SIMPLE_ACTION (action), cancellable);
 
+#if GTK_MAJOR_VERSION >= 4
+	podcast_popup (&source->priv->episode_popover, source->priv->episode_popup, GTK_WIDGET (view));
+#else
 	menu = gtk_menu_new_from_model (source->priv->episode_popup);
 	gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (source), NULL);
 	gtk_menu_popup (GTK_MENU (menu), NULL, NULL, NULL, NULL, 3, gtk_get_current_event_time ());
+#endif
 }
 
 static void
@@ -181,7 +231,9 @@ podcast_feeds_show_popup_cb (RBPropertyView *view,
 	GAction *act_update;
 	GAction *act_properties;
 	GAction *act_delete;
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *menu;
+#endif
 	GList *lst;
 
 	lst = source->priv->selected_feeds;
@@ -195,9 +247,13 @@ podcast_feeds_show_popup_cb (RBPropertyView *view,
 	g_simple_action_set_enabled (G_SIMPLE_ACTION (act_properties), lst != NULL);
 	g_simple_action_set_enabled (G_SIMPLE_ACTION (act_delete), lst != NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	podcast_popup (&source->priv->feed_popover, source->priv->feed_popup, GTK_WIDGET (view));
+#else
 	menu = gtk_menu_new_from_model (source->priv->feed_popup);
 	gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (source), NULL);
 	gtk_menu_popup (GTK_MENU (menu), NULL, NULL, NULL, NULL, 3, gtk_get_current_event_time ());
+#endif
 }
 
 static GPtrArray *
@@ -320,6 +376,42 @@ feed_select_change_cb (RBPropertyView *propview,
 	rb_source_notify_filter_changed (RB_SOURCE (source));
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+podcast_drop_text (const char *format, const char *text, gpointer data)
+{
+	RBDisplayPageDrop payload = { format, text };
+
+	return rb_display_page_receive_drag (RB_DISPLAY_PAGE (data), &payload);
+}
+
+static gboolean
+podcast_drop (GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, RBPodcastSource *source)
+{
+	GdkContentFormats *formats = gdk_drop_get_formats (drop);
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (podcast_drop_formats); i++) {
+		if (gdk_content_formats_contain_mime_type (formats, podcast_drop_formats[i])) {
+			rb_tree_dnd_read_text (drop, podcast_drop_formats[i], GDK_ACTION_COPY,
+					       podcast_drop_text, g_object_ref (source), g_object_unref);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+static void
+podcast_enable_feed_drop (GtkWidget *widget, RBPodcastSource *source)
+{
+	GdkContentFormats *formats = gdk_content_formats_new (podcast_drop_formats, G_N_ELEMENTS (podcast_drop_formats));
+	GtkDropTargetAsync *target = gtk_drop_target_async_new (formats, GDK_ACTION_COPY);
+
+	gtk_event_controller_set_propagation_phase (GTK_EVENT_CONTROLLER (target), GTK_PHASE_CAPTURE);
+	g_signal_connect_object (target, "drop", G_CALLBACK (podcast_drop), source, 0);
+	gtk_widget_add_controller (widget, GTK_EVENT_CONTROLLER (target));
+}
+#else
 static void
 posts_view_drag_data_received_cb (GtkWidget *widget,
 				  GdkDragContext *dc,
@@ -333,9 +425,25 @@ posts_view_drag_data_received_cb (GtkWidget *widget,
 	rb_display_page_receive_drag (RB_DISPLAY_PAGE (source), selection_data);
 }
 
+#endif
+
+#if GTK_MAJOR_VERSION >= 4
+static void
+cancel_clipboard_read (RBPodcastSource *source)
+{
+	if (source->priv->clipboard_read != NULL) {
+		g_cancellable_cancel (source->priv->clipboard_read);
+		g_clear_object (&source->priv->clipboard_read);
+	}
+}
+#endif
+
 static void
 podcast_add_dialog_closed_cb (RBPodcastAddDialog *dialog, RBPodcastSource *source)
 {
+#if GTK_MAJOR_VERSION >= 4
+	cancel_clipboard_read (source);
+#endif
 	rb_podcast_source_do_query (source, FALSE);
 	gtk_widget_set_margin_top (GTK_WIDGET (source->priv->grid), 6);
 	gtk_widget_hide (source->priv->add_dialog);
@@ -343,28 +451,84 @@ podcast_add_dialog_closed_cb (RBPodcastAddDialog *dialog, RBPodcastSource *sourc
 	gtk_widget_show (source->priv->paned);
 }
 
-static void
-yank_clipboard_url (GtkClipboard *clipboard, const char *text, RBPodcastSource *source)
+static gboolean
+clipboard_has_podcast_url (const char *text)
 {
 	GUri *uri;
 	const char *scheme;
+	gboolean valid;
 
-	if (text == NULL) {
-		return;
-	}
+	if (text == NULL)
+		return FALSE;
 
 	uri = g_uri_parse (text, SOUP_HTTP_URI_FLAGS, NULL);
-	if (uri == NULL) {
-		return;
-	}
+	if (uri == NULL)
+		return FALSE;
 
 	scheme = g_uri_get_scheme (uri);
-	if ((g_strcmp0 (scheme, "http") == 0) || (g_strcmp0 (scheme, "https") == 0)) {
-		rb_podcast_add_dialog_reset (RB_PODCAST_ADD_DIALOG (source->priv->add_dialog), text, FALSE);
+	valid = g_strcmp0 (scheme, "http") == 0 || g_strcmp0 (scheme, "https") == 0;
+	g_uri_unref (uri);
+	return valid;
+}
+
+#if GTK_MAJOR_VERSION >= 4
+typedef struct {
+	GWeakRef source;
+	GCancellable *cancellable;
+	gboolean reading_primary;
+} PodcastClipboardRead;
+
+static void
+podcast_clipboard_text_ready (GObject *object, GAsyncResult *result, gpointer data)
+{
+	PodcastClipboardRead *read = data;
+	RBPodcastSource *source = g_weak_ref_get (&read->source);
+	char *text = gdk_clipboard_read_text_finish (GDK_CLIPBOARD (object), result, NULL);
+
+	if (source != NULL && !g_cancellable_is_cancelled (read->cancellable)) {
+		if (clipboard_has_podcast_url (text)) {
+			rb_podcast_add_dialog_prefill (RB_PODCAST_ADD_DIALOG (source->priv->add_dialog), text);
+		} else if (!read->reading_primary) {
+			GdkClipboard *primary = gtk_widget_get_primary_clipboard (GTK_WIDGET (source));
+
+			read->reading_primary = TRUE;
+			gdk_clipboard_read_text_async (primary, read->cancellable, podcast_clipboard_text_ready, read);
+			g_object_unref (source);
+			g_free (text);
+			return;
+		}
+
+		if (source->priv->clipboard_read == read->cancellable)
+			g_clear_object (&source->priv->clipboard_read);
 	}
 
-	g_uri_unref (uri);
+	g_clear_object (&source);
+	g_free (text);
+	g_weak_ref_clear (&read->source);
+	g_object_unref (read->cancellable);
+	g_free (read);
 }
+
+static void
+prefill_from_clipboard (RBPodcastSource *source)
+{
+	PodcastClipboardRead *read = g_new0 (PodcastClipboardRead, 1);
+
+	cancel_clipboard_read (source);
+	source->priv->clipboard_read = g_cancellable_new ();
+	read->cancellable = g_object_ref (source->priv->clipboard_read);
+	g_weak_ref_init (&read->source, source);
+	gdk_clipboard_read_text_async (gtk_widget_get_clipboard (GTK_WIDGET (source)),
+				       read->cancellable, podcast_clipboard_text_ready, read);
+}
+#else
+static void
+yank_clipboard_url (GtkClipboard *clipboard, const char *text, RBPodcastSource *source)
+{
+	if (clipboard_has_podcast_url (text))
+		rb_podcast_add_dialog_reset (RB_PODCAST_ADD_DIALOG (source->priv->add_dialog), text, FALSE);
+}
+#endif
 
 static void
 podcast_add_action_cb (GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -372,6 +536,7 @@ podcast_add_action_cb (GSimpleAction *action, GVariant *parameter, gpointer data
 	RBPodcastSource *source = RB_PODCAST_SOURCE (data);
 	RhythmDBQueryModel *query_model;
 
+#if GTK_MAJOR_VERSION < 4
 	rb_podcast_add_dialog_reset (RB_PODCAST_ADD_DIALOG (source->priv->add_dialog), NULL, FALSE);
 
 	/* if we can get a url from the clipboard, populate the dialog with that,
@@ -383,6 +548,7 @@ podcast_add_action_cb (GSimpleAction *action, GVariant *parameter, gpointer data
 	gtk_clipboard_request_text (gtk_clipboard_get (GDK_SELECTION_PRIMARY),
 				    (GtkClipboardTextReceivedFunc) yank_clipboard_url,
 				    source);
+#endif
 
 	query_model = rhythmdb_query_model_new_empty (source->priv->db);
 	rb_entry_view_set_model (source->priv->posts, query_model);
@@ -393,12 +559,20 @@ podcast_add_action_cb (GSimpleAction *action, GVariant *parameter, gpointer data
 	gtk_widget_hide (source->priv->paned);
 	gtk_widget_hide (GTK_WIDGET (source->priv->toolbar));
 	gtk_widget_show (source->priv->add_dialog);
+#if GTK_MAJOR_VERSION >= 4
+	rb_podcast_add_dialog_reset (RB_PODCAST_ADD_DIALOG (source->priv->add_dialog), NULL, FALSE);
+	prefill_from_clipboard (source);
+#endif
 }
 
 void
 rb_podcast_source_add_feed (RBPodcastSource *source, const char *text)
 {
 	g_action_group_activate_action (G_ACTION_GROUP (g_application_get_default ()), "podcast-add", NULL);
+
+#if GTK_MAJOR_VERSION >= 4
+	cancel_clipboard_read (source);
+#endif
 
 	rb_podcast_add_dialog_reset (RB_PODCAST_ADD_DIALOG (source->priv->add_dialog), text, TRUE);
 }
@@ -467,11 +641,25 @@ podcast_download_cancel_action_cb (GSimpleAction *action, GVariant *parameter, g
 }
 
 static void
+podcast_present_dialog (GtkWidget *dialog)
+{
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_present (GTK_WINDOW (dialog));
+#else
+	gtk_widget_show_all (dialog);
+#endif
+}
+
+static void
 podcast_remove_response_cb (GtkDialog *dialog, int response, RBPodcastSource *source)
 {
 	GList *feeds, *l;
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 
 	if (response == GTK_RESPONSE_CANCEL || response == GTK_RESPONSE_DELETE_EVENT) {
 		return;
@@ -532,8 +720,7 @@ podcast_feed_delete_action_cb (GSimpleAction *action, GVariant *parameter, gpoin
 
 	gtk_window_set_focus (GTK_WINDOW (dialog), button);
 	gtk_dialog_set_default_response (GTK_DIALOG (dialog), GTK_RESPONSE_YES);
-
-	gtk_widget_show_all (dialog);
+	podcast_present_dialog (dialog);
 	g_signal_connect (dialog, "response", G_CALLBACK (podcast_remove_response_cb), source);
 }
 
@@ -554,7 +741,7 @@ podcast_feed_properties_action_cb (GSimpleAction *action, GVariant *parameter, g
 		dialog = rb_feed_podcast_properties_dialog_new (entry);
 		rb_debug ("in feed properties");
 		if (dialog)
-			gtk_widget_show_all (dialog);
+			podcast_present_dialog (dialog);
 		else
 			rb_debug ("no selection!");
 	}
@@ -994,7 +1181,11 @@ delete_response_cb (GtkDialog *dialog, int response, RBPodcastSource *source)
 	GList *entries;
 	GList *l;
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 
 	if (response == GTK_RESPONSE_CANCEL || response == GTK_RESPONSE_DELETE_EVENT) {
 		return;
@@ -1083,7 +1274,7 @@ impl_delete_selected (RBSource *asource)
 	gtk_window_set_focus (GTK_WINDOW (dialog), button);
 	gtk_dialog_set_default_response (GTK_DIALOG (dialog), GTK_RESPONSE_YES);
 	g_signal_connect (dialog, "response", G_CALLBACK (delete_response_cb), source);
-	gtk_widget_show_all (dialog);
+	podcast_present_dialog (dialog);
 }
 
 static RBEntryView *
@@ -1123,9 +1314,8 @@ impl_receive_drag (RBDisplayPage *page, RBDisplayPageDrop *selection_data)
 			rb_podcast_manager_subscribe_feed (source->priv->podcast_mgr, uri, FALSE);
 		}
 
-		if (rb_display_page_drop_has_format (selection_data, "_NETSCAPE_URL")) {
-			i = i->next;
-		}
+		if (rb_display_page_drop_has_format (selection_data, "_NETSCAPE_URL"))
+			break;
 	}
 
 	rb_list_deep_free (list);
@@ -1172,7 +1362,7 @@ impl_song_properties (RBSource *asource)
 	RBPodcastSource *source = RB_PODCAST_SOURCE (asource);
 	GtkWidget *dialog = rb_podcast_properties_dialog_new (source->priv->posts);
 	if (dialog)
-		gtk_widget_show_all (dialog);
+		podcast_present_dialog (dialog);
 }
 
 static void
@@ -1286,7 +1476,9 @@ impl_constructed (GObject *object)
 	RBShellPlayer *shell_player;
 	GSettings *settings;
 	int position;
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 	GtkBuilder *builder;
 	GMenu *section;
 	GApplication *app;
@@ -1309,7 +1501,9 @@ impl_constructed (GObject *object)
 	g_object_get (shell,
 		      "db", &source->priv->db,
 		      "shell-player", &shell_player,
+#if GTK_MAJOR_VERSION < 4
 		      "accel-group", &accel_group,
+#endif
 		      NULL);
 
 	_rb_add_display_page_actions (G_ACTION_MAP (app), G_OBJECT (shell), actions, G_N_ELEMENTS (actions));
@@ -1345,10 +1539,14 @@ impl_constructed (GObject *object)
 						 (GtkTreeCellDataFunc) podcast_downloaded_cell_data_func,
 						 source, NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	widget = gtk_image_new_from_icon_name ("folder-download-symbolic");
+#else
 	widget = gtk_image_new_from_icon_name ("folder-download-symbolic", GTK_ICON_SIZE_MENU);
+#endif
 	gtk_tree_view_column_set_widget (column, widget);
 	gtk_widget_set_tooltip_text (widget, _("Episode downloaded"));
-	gtk_widget_show_all (widget);
+	gtk_widget_show (widget);
 
 	gtk_tree_view_column_set_sizing (column, GTK_TREE_VIEW_COLUMN_FIXED);
 	gtk_tree_view_column_set_clickable (column, FALSE);
@@ -1482,6 +1680,10 @@ impl_constructed (GObject *object)
 					  source,
 					  NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	podcast_enable_feed_drop (GTK_WIDGET (source->priv->feeds), source);
+	podcast_enable_feed_drop (GTK_WIDGET (source->priv->posts), source);
+#else
 	/* set up drag and drop */
 	g_signal_connect_object (source->priv->feeds,
 				 "drag_data_received",
@@ -1502,9 +1704,14 @@ impl_constructed (GObject *object)
 			   GTK_DEST_DEFAULT_ALL,
 			   posts_view_drag_types, 2,
 			   GDK_ACTION_COPY | GDK_ACTION_MOVE);
+#endif
 
 	/* set up toolbar */
+#if GTK_MAJOR_VERSION >= 4
+	source->priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source));
+#else
 	source->priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source), accel_group);
+#endif
 
 	source->priv->search_action = rb_source_create_search_action (RB_SOURCE (source));
 	g_action_map_add_action (G_ACTION_MAP (g_application_get_default ()), source->priv->search_action);
@@ -1523,10 +1730,21 @@ impl_constructed (GObject *object)
 	rb_source_toolbar_add_search_entry_menu (source->priv->toolbar, source->priv->search_popup, source->priv->search_action);
 
 	/* pack the feed and post views into the source */
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_hexpand (source->priv->paned, TRUE);
+	gtk_widget_set_vexpand (source->priv->paned, TRUE);
+	gtk_paned_set_start_child (GTK_PANED (source->priv->paned), GTK_WIDGET (source->priv->feeds));
+	gtk_paned_set_resize_start_child (GTK_PANED (source->priv->paned), FALSE);
+	gtk_paned_set_shrink_start_child (GTK_PANED (source->priv->paned), FALSE);
+	gtk_paned_set_end_child (GTK_PANED (source->priv->paned), GTK_WIDGET (source->priv->posts));
+	gtk_paned_set_resize_end_child (GTK_PANED (source->priv->paned), TRUE);
+	gtk_paned_set_shrink_end_child (GTK_PANED (source->priv->paned), FALSE);
+#else
 	gtk_paned_pack1 (GTK_PANED (source->priv->paned),
 			 GTK_WIDGET (source->priv->feeds), FALSE, FALSE);
 	gtk_paned_pack2 (GTK_PANED (source->priv->paned),
 			 GTK_WIDGET (source->priv->posts), TRUE, FALSE);
+#endif
 
 	source->priv->grid = gtk_grid_new ();
 	gtk_widget_set_margin_top (GTK_WIDGET (source->priv->grid), 6);
@@ -1535,17 +1753,27 @@ impl_constructed (GObject *object)
 	gtk_grid_attach (GTK_GRID (source->priv->grid), GTK_WIDGET (source->priv->toolbar), 0, 0, 1, 1);
 	gtk_grid_attach (GTK_GRID (source->priv->grid), source->priv->paned, 0, 1, 1, 1);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (source), source->priv->grid);
+#else
 	gtk_container_add (GTK_CONTAINER (source), source->priv->grid);
+#endif
 
 	/* podcast add dialog */
 	source->priv->add_dialog = rb_podcast_add_dialog_new (shell, source->priv->podcast_mgr);
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (source->priv->add_dialog);
+#endif
 	gtk_widget_set_margin_top (source->priv->add_dialog, 0);
 	gtk_grid_attach (GTK_GRID (source->priv->grid), GTK_WIDGET (source->priv->add_dialog), 0, 2, 1, 1);
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_set_no_show_all (source->priv->add_dialog, TRUE);
+#endif
 	g_signal_connect_object (source->priv->add_dialog, "closed", G_CALLBACK (podcast_add_dialog_closed_cb), source, 0);
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (GTK_WIDGET (source));
+#endif
 	gtk_widget_hide (source->priv->add_dialog);
 
 	g_object_get (source, "settings", &settings, NULL);
@@ -1562,7 +1790,9 @@ impl_constructed (GObject *object)
 				 TRUE);
 
 	g_object_unref (settings);
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (accel_group);
+#endif
 	g_object_unref (shell);
 
 	g_signal_connect_object (source->priv->podcast_mgr, "feed-update-status", G_CALLBACK (feed_update_status_cb), source, 0);
@@ -1578,6 +1808,11 @@ impl_dispose (GObject *object)
 
 	source = RB_PODCAST_SOURCE (object);
 
+#if GTK_MAJOR_VERSION >= 4
+	cancel_clipboard_read (source);
+	g_clear_pointer (&source->priv->feed_popover, gtk_widget_unparent);
+	g_clear_pointer (&source->priv->episode_popover, gtk_widget_unparent);
+#endif
 	g_clear_pointer (&source->priv->search_query, rhythmdb_query_free);
 	g_clear_object (&source->priv->db);
 	g_clear_object (&source->priv->podcast_mgr);

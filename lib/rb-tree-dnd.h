@@ -24,6 +24,13 @@
 
 G_BEGIN_DECLS
 
+#if GTK_MAJOR_VERSION >= 4
+typedef gboolean (*RbTreeDropTextFunc) (const char *format, const char *text, gpointer data);
+
+void rb_tree_dnd_enable_drop_indicator (GtkTreeView *tree);
+void rb_tree_dnd_read_text (GdkDrop *drop, const char *format, GdkDragAction action,
+			    RbTreeDropTextFunc callback, gpointer data, GDestroyNotify destroy);
+#else
 #define RB_TYPE_TREE_DRAG_SOURCE            (rb_tree_drag_source_get_type ())
 #define RB_TREE_DRAG_SOURCE(obj)            (G_TYPE_CHECK_INSTANCE_CAST ((obj), RB_TYPE_TREE_DRAG_SOURCE, RbTreeDragSource))
 #define RB_IS_TREE_DRAG_SOURCE(obj)         (G_TYPE_CHECK_INSTANCE_TYPE ((obj), RB_TYPE_TREE_DRAG_SOURCE))
@@ -148,6 +155,8 @@ void rb_tree_dnd_add_drag_source_support (GtkTreeView *tree_view,
 				    gint n_targets,
 				    GdkDragAction actions);
 
+
+#endif
 
 G_END_DECLS
 

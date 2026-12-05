@@ -265,7 +265,9 @@ rb_iradio_source_constructed (GObject *object)
 	RBIRadioSource *source;
 	RBShell *shell;
 	GSettings *settings;
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 	GtkWidget *grid;
 	GtkWidget *paned;
 	GActionEntry actions[] = {
@@ -281,7 +283,9 @@ rb_iradio_source_constructed (GObject *object)
 	g_object_get (shell,
 		      "db", &source->priv->db,
 		      "shell-player", &source->priv->player,
+#if GTK_MAJOR_VERSION < 4
 		      "accel-group", &accel_group,
+#endif
 		      NULL);
 	g_object_unref (shell);
 
@@ -348,7 +352,11 @@ rb_iradio_source_constructed (GObject *object)
 	gtk_paned_pack2 (GTK_PANED (paned), GTK_WIDGET (source->priv->stations), TRUE, FALSE);
 
 	/* set up toolbar */
+#if GTK_MAJOR_VERSION >= 4
+	source->priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source));
+#else
 	source->priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source), accel_group);
+#endif
 	rb_source_toolbar_add_search_entry (source->priv->toolbar, _("Search your internet radio stations"));
 
 	grid = gtk_grid_new ();
@@ -376,7 +384,9 @@ rb_iradio_source_constructed (GObject *object)
 
 	rb_iradio_source_do_query (source);
 
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (accel_group);
+#endif
 }
 
 static void

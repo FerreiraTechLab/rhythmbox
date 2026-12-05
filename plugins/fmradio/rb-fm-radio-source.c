@@ -152,7 +152,9 @@ rb_fm_radio_source_constructed (GObject *object)
 	RBFMRadioSource *self;
 	RBShell *shell;
 	RBSourceToolbar *toolbar;
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 	GtkWidget *grid;
 	GActionEntry actions[] = {
 		{ "fmradio-new-station", new_station_action_cb }
@@ -168,7 +170,9 @@ rb_fm_radio_source_constructed (GObject *object)
 	g_object_get (shell,
 		      "db", &self->priv->db,
 		      "shell-player", &self->priv->player,
+#if GTK_MAJOR_VERSION < 4
 		      "accel-group", &accel_group,
+#endif
 		      NULL);
 	g_object_unref (shell);
 
@@ -177,8 +181,14 @@ rb_fm_radio_source_constructed (GObject *object)
 				      actions,
 				      G_N_ELEMENTS (actions));
 
+#if GTK_MAJOR_VERSION >= 4
+	toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (self));
+#else
 	toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (self), accel_group);
+#endif
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (accel_group);
+#endif
 
 	self->priv->stations = rb_entry_view_new (self->priv->db,
 						  G_OBJECT (self->priv->player),

@@ -37,16 +37,23 @@
 #include "rhythmdb-property-model.h"
 #include "rb-debug.h"
 #include "rb-refstring.h"
+#if GTK_MAJOR_VERSION < 4
 #include "rb-tree-dnd.h"
+#endif
 
 static void rhythmdb_property_model_tree_model_init (GtkTreeModelIface *iface);
+#if GTK_MAJOR_VERSION < 4
 static void rhythmdb_property_model_drag_source_init (RbTreeDragSourceIface *iface);
+#endif
 
 G_DEFINE_TYPE_WITH_CODE(RhythmDBPropertyModel, rhythmdb_property_model, G_TYPE_OBJECT,
 			G_IMPLEMENT_INTERFACE(GTK_TYPE_TREE_MODEL,
 					      rhythmdb_property_model_tree_model_init)
+#if GTK_MAJOR_VERSION < 4
 			G_IMPLEMENT_INTERFACE(RB_TYPE_TREE_DRAG_SOURCE,
-					      rhythmdb_property_model_drag_source_init))
+					      rhythmdb_property_model_drag_source_init)
+#endif
+)
 
 /*
  * Structure for entries in the property model.
@@ -121,6 +128,7 @@ static gboolean rhythmdb_property_model_iter_parent (GtkTreeModel *tree_model,
 						  GtkTreeIter  *iter,
 						  GtkTreeIter  *child);
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean rhythmdb_property_model_drag_data_get (RbTreeDragSource *dragsource,
 						       GList *paths,
 						       GtkSelectionData *selection_data);
@@ -128,6 +136,7 @@ static gboolean rhythmdb_property_model_drag_data_delete (RbTreeDragSource *drag
 							  GList *paths);
 static gboolean rhythmdb_property_model_row_draggable (RbTreeDragSource *dragsource,
 						       GList *paths);
+#endif
 
 enum {
 	TARGET_ALBUMS,
@@ -136,9 +145,11 @@ enum {
 	TARGET_LOCATION,
 	TARGET_ENTRIES,
 	TARGET_URIS,
-	TARGET_COMPOSERS
+	TARGET_COMPOSERS,
+	TARGET_PROPERTY_VALUES
 };
 
+#if GTK_MAJOR_VERSION < 4
 static const GtkTargetEntry targets_album  [] = {
 	{ "text/x-rhythmbox-album",  0, TARGET_ALBUMS },
 	{ "application/x-rhythmbox-entry", 0, TARGET_ENTRIES },
@@ -170,6 +181,7 @@ static GtkTargetList *rhythmdb_property_model_artist_drag_target_list = NULL;
 static GtkTargetList *rhythmdb_property_model_genre_drag_target_list = NULL;
 static GtkTargetList *rhythmdb_property_model_location_drag_target_list = NULL;
 static GtkTargetList *rhythmdb_property_model_composer_drag_target_list = NULL;
+#endif
 
 struct RhythmDBPropertyModelPrivate
 {
@@ -309,6 +321,7 @@ rhythmdb_property_model_tree_model_init (GtkTreeModelIface *iface)
 	iface->iter_parent = rhythmdb_property_model_iter_parent;
 }
 
+#if GTK_MAJOR_VERSION < 4
 static void
 rhythmdb_property_model_drag_source_init (RbTreeDragSourceIface *iface)
 {
@@ -316,6 +329,7 @@ rhythmdb_property_model_drag_source_init (RbTreeDragSourceIface *iface)
 	iface->rb_drag_data_delete = rhythmdb_property_model_drag_data_delete;
 	iface->rb_drag_data_get = rhythmdb_property_model_drag_data_get;
 }
+#endif
 
 static gboolean
 _remove_entry_cb (GtkTreeModel *model,
@@ -479,6 +493,7 @@ rhythmdb_property_model_get_property (GObject *object,
 static void
 rhythmdb_property_model_init (RhythmDBPropertyModel *model)
 {
+#if GTK_MAJOR_VERSION < 4
 	if (!rhythmdb_property_model_artist_drag_target_list)
 		rhythmdb_property_model_artist_drag_target_list =
 			gtk_target_list_new (targets_artist,
@@ -499,6 +514,7 @@ rhythmdb_property_model_init (RhythmDBPropertyModel *model)
 		rhythmdb_property_model_composer_drag_target_list =
 			gtk_target_list_new (targets_composer,
 					     G_N_ELEMENTS (targets_composer));
+#endif
 
 	model->priv = RHYTHMDB_PROPERTY_MODEL_GET_PRIVATE (model);
 
@@ -1162,6 +1178,7 @@ rhythmdb_property_model_iter_parent (GtkTreeModel *tree_model,
 	return FALSE;
 }
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean
 rhythmdb_property_model_row_draggable (RbTreeDragSource *dragsource,
 				       GList *paths)
@@ -1176,79 +1193,40 @@ rhythmdb_property_model_drag_data_delete (RbTreeDragSource *dragsource,
 	/* not supported */
 	return TRUE;
 }
+#endif
 
 /*Going through hoops to avoid nested functions*/
 struct QueryModelCbStruct {
-	RhythmDB *db;
-	GString *reply;
-	gint target;
+	GString *ids;
+	GString *uris;
 };
 
 static gboolean
-query_model_cb (GtkTreeModel *query_model,
- 		GtkTreePath *path,
-		GtkTreeIter *iter,
- 		struct QueryModelCbStruct *data)
+query_model_cb (GtkTreeModel *query_model, GtkTreePath *path, GtkTreeIter *iter,
+		struct QueryModelCbStruct *data)
 {
- 	RhythmDBEntry *entry;
+	RhythmDBEntry *entry;
 
- 	gtk_tree_model_get (query_model, iter, 0, &entry, -1);
-	if (data->target == TARGET_ENTRIES) {
-		g_string_append_printf (data->reply,
-					"%ld",
+	gtk_tree_model_get (query_model, iter, 0, &entry, -1);
+	if (data->ids != NULL)
+		g_string_append_printf (data->ids, "%lu\r\n",
 					rhythmdb_entry_get_ulong (entry, RHYTHMDB_PROP_ENTRY_ID));
-	} else if (data->target == TARGET_URIS) {
-		const char *uri;
-		uri = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_LOCATION);
-		g_string_append (data->reply, uri);
-	}
- 	g_string_append (data->reply, "\r\n");
+	if (data->uris != NULL)
+		g_string_append_printf (data->uris, "%s\r\n",
+					rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_LOCATION));
 
- 	rhythmdb_entry_unref (entry);
- 	return FALSE;
+	rhythmdb_entry_unref (entry);
+	return FALSE;
 }
 
-static gboolean
-rhythmdb_property_model_drag_data_get (RbTreeDragSource *dragsource,
-				       GList *paths,
-				       GtkSelectionData *selection_data)
+static GString *
+rhythmdb_property_model_build_drag_data (RhythmDBPropertyModel *model, GList *paths, guint target, GString *extra_uris)
 {
-	RhythmDBPropertyModel *model = RHYTHMDB_PROPERTY_MODEL (dragsource);
-	guint target;
-	GtkTargetList *drag_target_list;
-	GdkAtom selection_data_target;
-
-	switch (model->priv->propid) {
-	case RHYTHMDB_PROP_GENRE:
-		drag_target_list = rhythmdb_property_model_genre_drag_target_list;
-		break;
-	case RHYTHMDB_PROP_ALBUM:
-		drag_target_list = rhythmdb_property_model_album_drag_target_list;
-		break;
-	case RHYTHMDB_PROP_ARTIST:
-		drag_target_list = rhythmdb_property_model_artist_drag_target_list;
-		break;
-	case RHYTHMDB_PROP_LOCATION:
-		drag_target_list = rhythmdb_property_model_location_drag_target_list;
-		break;
-	case RHYTHMDB_PROP_COMPOSER:
-		drag_target_list = rhythmdb_property_model_composer_drag_target_list;
-		break;
-	default:
-		g_assert_not_reached ();
-	}
-
-	selection_data_target = gtk_selection_data_get_target (selection_data);
-	if (!gtk_target_list_find (drag_target_list,
-				   selection_data_target,
-				   &target)) {
-		return FALSE;
-	}
+	GString *reply = g_string_new (NULL);
 
 	if (target == TARGET_URIS || target == TARGET_ENTRIES) {
 		RhythmDB *db = model->priv->db;
  		RhythmDBQueryModel *query_model;
- 		GString* reply = g_string_new ("");
  		GtkTreeIter iter;
  		gboolean is_all = FALSE;
  		struct QueryModelCbStruct tmp;
@@ -1317,31 +1295,15 @@ rhythmdb_property_model_drag_data_get (RbTreeDragSource *dragsource,
 			rhythmdb_query_free (subquery);
 		}
 
-		tmp.db = db;
- 		tmp.reply = reply;
-		tmp.target = target;
- 		/* Too bad that we're on the main thread. Why doesn't gtk call us async?
- 		 * How does file-roller manage? - it seems it refuses the drop when it isn't
-		 * done unpacking. In which case, we should tweak the drop acknowledgement,
-		 * and prepare the query using do_full_query_async. The query would be
-		 * hooked to the drag context.
-		 */
- 		gtk_tree_model_foreach (GTK_TREE_MODEL (query_model),
- 					(GtkTreeModelForeachFunc) query_model_cb,
- 					&tmp);
-
+		tmp.ids = target == TARGET_ENTRIES ? reply : NULL;
+		tmp.uris = target == TARGET_URIS ? reply : extra_uris;
+		gtk_tree_model_foreach (GTK_TREE_MODEL (query_model),
+					(GtkTreeModelForeachFunc) query_model_cb, &tmp);
 		g_object_unref (query_model);
-
- 		gtk_selection_data_set (selection_data,
-					selection_data_target,
- 		                        8, (guchar *)reply->str,
- 		                        reply->len);
- 		g_string_free (reply, TRUE);
 
 	} else {
 		char* title;
 		GList *p;
-		GString* reply = g_string_new ("");
 
 		rb_debug ("getting drag data as list of property values");
 
@@ -1360,15 +1322,126 @@ rhythmdb_property_model_drag_data_get (RbTreeDragSource *dragsource,
 			}
 			gtk_tree_path_free (path);
 		}
-		gtk_selection_data_set (selection_data,
-					selection_data_target,
-					8, (guchar *)reply->str,
-					reply->len);
-		g_string_free (reply, TRUE);
 	}
 
+	return reply;
+}
+
+#if GTK_MAJOR_VERSION >= 4
+static const char *
+property_drag_format (RhythmDBPropType prop)
+{
+	switch (prop) {
+	case RHYTHMDB_PROP_GENRE: return "text/x-rhythmbox-genre";
+	case RHYTHMDB_PROP_ALBUM: return "text/x-rhythmbox-album";
+	case RHYTHMDB_PROP_ARTIST: return "text/x-rhythmbox-artist";
+	case RHYTHMDB_PROP_LOCATION:
+	case RHYTHMDB_PROP_SUBTITLE: return "text/x-rhythmbox-location";
+	case RHYTHMDB_PROP_COMPOSER: return "text/x-rhythmbox-composer";
+	default: return NULL;
+	}
+}
+
+static GdkContentProvider *
+property_drag_prepare (GtkDragSource *source, double x, double y, GtkTreeView *tree)
+{
+	GtkTreeModel *tree_model = gtk_tree_view_get_model (tree);
+	GtkTreeSelection *selection = gtk_tree_view_get_selection (tree);
+	RhythmDBPropertyModel *model;
+	const char *format;
+	GtkTreePath *anchor = NULL;
+	GList *paths, *rows = NULL, *item;
+	GdkContentProvider *providers[4];
+	GBytes *values, *ids, *uris;
+	GString *uri_text;
+	int bin_x, bin_y;
+
+	if (!RHYTHMDB_IS_PROPERTY_MODEL (tree_model))
+		return NULL;
+	model = RHYTHMDB_PROPERTY_MODEL (tree_model);
+	format = property_drag_format (model->priv->propid);
+	if (format == NULL || model->priv->query_model == NULL)
+		return NULL;
+
+	gtk_tree_view_convert_widget_to_bin_window_coords (tree, x, y, &bin_x, &bin_y);
+	if (!gtk_tree_view_get_path_at_pos (tree, bin_x, bin_y, &anchor, NULL, NULL, NULL))
+		return NULL;
+
+	if (gtk_tree_selection_path_is_selected (selection, anchor)) {
+		paths = gtk_tree_selection_get_selected_rows (selection, NULL);
+		gtk_tree_path_free (anchor);
+	} else {
+		paths = g_list_prepend (NULL, anchor);
+	}
+
+	for (item = paths; item != NULL; item = item->next)
+		rows = g_list_prepend (rows, gtk_tree_row_reference_new (tree_model, item->data));
+	rows = g_list_reverse (rows);
+	g_list_free_full (paths, (GDestroyNotify) gtk_tree_path_free);
+	if (rows == NULL)
+		return NULL;
+
+	/* Property values create automatic playlists; IDs and URIs copy tracks. */
+	uri_text = g_string_new (NULL);
+	values = g_string_free_to_bytes (rhythmdb_property_model_build_drag_data (model, rows, TARGET_PROPERTY_VALUES, NULL));
+	ids = g_string_free_to_bytes (rhythmdb_property_model_build_drag_data (model, rows, TARGET_ENTRIES, uri_text));
+	uris = g_string_free_to_bytes (uri_text);
+	g_list_free_full (rows, (GDestroyNotify) gtk_tree_row_reference_free);
+
+	providers[0] = gdk_content_provider_new_for_bytes (format, values);
+	providers[1] = gdk_content_provider_new_for_bytes ("application/x-rhythmbox-entry", ids);
+	providers[2] = gdk_content_provider_new_typed (G_TYPE_BYTES, ids);
+	providers[3] = gdk_content_provider_new_for_bytes ("text/uri-list", uris);
+	g_bytes_unref (values);
+	g_bytes_unref (ids);
+	g_bytes_unref (uris);
+	return gdk_content_provider_new_union (providers, G_N_ELEMENTS (providers));
+}
+#else
+static gboolean
+rhythmdb_property_model_drag_data_get (RbTreeDragSource *dragsource,
+				       GList *paths,
+				       GtkSelectionData *selection_data)
+{
+	RhythmDBPropertyModel *model = RHYTHMDB_PROPERTY_MODEL (dragsource);
+	guint target;
+	GString *reply;
+	GtkTargetList *drag_target_list;
+	GdkAtom selection_data_target;
+
+	switch (model->priv->propid) {
+	case RHYTHMDB_PROP_GENRE:
+		drag_target_list = rhythmdb_property_model_genre_drag_target_list;
+		break;
+	case RHYTHMDB_PROP_ALBUM:
+		drag_target_list = rhythmdb_property_model_album_drag_target_list;
+		break;
+	case RHYTHMDB_PROP_ARTIST:
+		drag_target_list = rhythmdb_property_model_artist_drag_target_list;
+		break;
+	case RHYTHMDB_PROP_LOCATION:
+		drag_target_list = rhythmdb_property_model_location_drag_target_list;
+		break;
+	case RHYTHMDB_PROP_COMPOSER:
+		drag_target_list = rhythmdb_property_model_composer_drag_target_list;
+		break;
+	default:
+		g_assert_not_reached ();
+	}
+
+	selection_data_target = gtk_selection_data_get_target (selection_data);
+	if (!gtk_target_list_find (drag_target_list,
+				   selection_data_target,
+				   &target)) {
+		return FALSE;
+	}
+
+	reply = rhythmdb_property_model_build_drag_data (model, paths, target, NULL);
+	gtk_selection_data_set (selection_data, selection_data_target, 8, (guchar *) reply->str, reply->len);
+	g_string_free (reply, TRUE);
 	return TRUE;
 }
+#endif
 
 /**
  * rhythmdb_property_model_enable_drag:
@@ -1383,6 +1456,13 @@ void
 rhythmdb_property_model_enable_drag (RhythmDBPropertyModel *model,
 				     GtkTreeView *view)
 {
+#if GTK_MAJOR_VERSION >= 4
+	GtkDragSource *source = gtk_drag_source_new ();
+
+	gtk_drag_source_set_actions (source, GDK_ACTION_COPY);
+	g_signal_connect_object (source, "prepare", G_CALLBACK (property_drag_prepare), view, 0);
+	gtk_widget_add_controller (GTK_WIDGET (view), GTK_EVENT_CONTROLLER (source));
+#else
 	const GtkTargetEntry *targets;
 	gint n_elements;
 
@@ -1416,6 +1496,7 @@ rhythmdb_property_model_enable_drag (RhythmDBPropertyModel *model,
 					     GDK_BUTTON1_MASK,
 					     targets, n_elements,
 					     GDK_ACTION_COPY);
+#endif
 }
 
 static gboolean

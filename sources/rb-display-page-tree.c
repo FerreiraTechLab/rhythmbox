@@ -35,7 +35,6 @@
 
 #include <glib/gi18n.h>
 #include <gdk/gdk.h>
-#include <gdk/gdkkeysyms.h>
 #include <gtk/gtk.h>
 
 #include "rb-display-page-group.h"
@@ -299,6 +298,7 @@ title_cell_data_func (GtkTreeViewColumn *column,
 	g_object_unref (page);
 }
 
+#if GTK_MAJOR_VERSION < 4
 static void
 expander_cell_data_func (GtkTreeViewColumn *column,
 			 GtkCellRenderer   *cell,
@@ -332,6 +332,8 @@ expander_cell_data_func (GtkTreeViewColumn *column,
 	g_object_unref (page);
 }
 
+#endif
+
 static void
 row_activated_cb (GtkTreeView       *treeview,
 		  GtkTreePath       *path,
@@ -361,7 +363,7 @@ static void
 drop_received_cb (RBDisplayPageModel     *model,
 		  RBDisplayPage          *page,
 		  GtkTreeViewDropPosition pos,
-		  GtkSelectionData       *data,
+		  RBDisplayPageDrop       *data,
 		  RBDisplayPageTree      *display_page_tree)
 {
 	rb_debug ("drop received");
@@ -415,17 +417,10 @@ model_row_inserted_cb (GtkTreeModel *model,
 }
 
 static gboolean
-key_release_cb (GtkTreeView *treeview,
-		GdkEventKey *event,
-		RBDisplayPageTree *display_page_tree)
+rename_selected_page (RBDisplayPageTree *display_page_tree)
 {
 	RBDisplayPage *page;
 	gboolean res;
-
-	/* F2 = rename playlist */
-	if (event->keyval != GDK_KEY_F2) {
-		return FALSE;
-	}
 
 	page = get_selected_page (display_page_tree);
 	if (page == NULL) {
@@ -444,6 +439,29 @@ key_release_cb (GtkTreeView *treeview,
 	g_object_unref (page);
 	return res;
 }
+
+#if GTK_MAJOR_VERSION >= 4
+static void
+key_release_cb (GtkEventControllerKey *controller, guint keyval, guint keycode,
+		GdkModifierType state, RBDisplayPageTree *display_page_tree)
+{
+	if (keyval == GDK_KEY_F2)
+		rename_selected_page (display_page_tree);
+}
+
+static gboolean
+open_add_menu (GtkWidget *widget, GVariant *args, gpointer data)
+{
+	gtk_menu_button_popup (GTK_MENU_BUTTON (data));
+	return TRUE;
+}
+#else
+static gboolean
+key_release_cb (GtkTreeView *treeview, GdkEventKey *event, RBDisplayPageTree *display_page_tree)
+{
+	return event->keyval == GDK_KEY_F2 && rename_selected_page (display_page_tree);
+}
+#endif
 
 /**
  * rb_display_page_tree_edit_source_name:
@@ -546,17 +564,21 @@ rb_display_page_tree_toggle_expanded (RBDisplayPageTree *display_page_tree,
 	if (gtk_tree_view_row_expanded (GTK_TREE_VIEW (display_page_tree->priv->treeview), path)) {
 		rb_debug ("collapsing page %p", page);
 		gtk_tree_view_collapse_row (GTK_TREE_VIEW (display_page_tree->priv->treeview), path);
+#if GTK_MAJOR_VERSION < 4
 		g_object_set (display_page_tree->priv->expander_renderer,
 			      "expander-style",
 			      GTK_EXPANDER_COLLAPSED,
 			      NULL);
+#endif
 	} else {
 		rb_debug ("expanding page %p", page);
 		gtk_tree_view_expand_row (GTK_TREE_VIEW (display_page_tree->priv->treeview), path, FALSE);
+#if GTK_MAJOR_VERSION < 4
 		g_object_set (display_page_tree->priv->expander_renderer,
 			      "expander-style",
 			      GTK_EXPANDER_EXPANDED,
 			      NULL);
+#endif
 	}
 
 	gtk_tree_path_free (path);
@@ -787,16 +809,18 @@ impl_constructed (GObject *object)
 	RBDisplayPageTree *display_page_tree;
 	GtkCellRenderer *renderer;
 	GtkWidget *scrolled;
+#if GTK_MAJOR_VERSION < 4
 	GtkStyleContext *context;
-	GtkWidget *box;
 	GtkToolItem *tool_item;
+	GtkAccelGroup *accel_group;
+#endif
+	GtkWidget *box;
 	GtkWidget *button;
 	GtkWidget *image;
 	GIcon *icon;
 	GMenuModel *menu;
 	GtkBuilder *builder;
 	GApplication *app;
-	GtkAccelGroup *accel_group;
 	int pixbuf_width, pixbuf_height;
 
 	GActionEntry actions[] = {
@@ -808,9 +832,13 @@ impl_constructed (GObject *object)
 	display_page_tree = RB_DISPLAY_PAGE_TREE (object);
 
 
+#if GTK_MAJOR_VERSION >= 4
+	scrolled = gtk_scrolled_window_new ();
+#else
 	scrolled = gtk_scrolled_window_new (NULL, NULL);
 	context = gtk_widget_get_style_context (scrolled);
 	gtk_style_context_set_junction_sides (context, GTK_JUNCTION_BOTTOM);
+#endif
 	g_object_set (scrolled,
 		      "hscrollbar_policy", GTK_POLICY_AUTOMATIC,
 		      "vscrollbar_policy", GTK_POLICY_AUTOMATIC,
@@ -830,11 +858,17 @@ impl_constructed (GObject *object)
 				 display_page_tree, 0);
 
 	display_page_tree->priv->treeview = gtk_tree_view_new_with_model (GTK_TREE_MODEL (display_page_tree->priv->page_model));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_add_css_class (display_page_tree->priv->treeview, "sidebar");
+#else
 	gtk_style_context_add_class (gtk_widget_get_style_context (display_page_tree->priv->treeview), GTK_STYLE_CLASS_SIDEBAR);
+#endif
 
 	g_object_set (display_page_tree->priv->treeview,
 		      "headers-visible", FALSE,
+#if GTK_MAJOR_VERSION < 4
 		      "reorderable", TRUE,
+#endif
 		      "enable-search", TRUE,
 		      "search-column", RB_DISPLAY_PAGE_MODEL_COLUMN_PAGE,
 		      NULL);
@@ -850,10 +884,19 @@ impl_constructed (GObject *object)
 				 "row_activated",
 				 G_CALLBACK (row_activated_cb),
 				 display_page_tree, 0);
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkEventController *keys = gtk_event_controller_key_new ();
+
+		g_signal_connect_object (keys, "key-released", G_CALLBACK (key_release_cb), display_page_tree, 0);
+		gtk_widget_add_controller (display_page_tree->priv->treeview, keys);
+	}
+#else
 	g_signal_connect_object (display_page_tree->priv->treeview,
 				 "key_release_event",
 				 G_CALLBACK (key_release_cb),
 				 display_page_tree, 0);
+#endif
 
 	display_page_tree->priv->main_column = gtk_tree_view_column_new ();
 	gtk_tree_view_column_set_clickable (display_page_tree->priv->main_column, FALSE);
@@ -861,7 +904,11 @@ impl_constructed (GObject *object)
 	gtk_tree_view_append_column (GTK_TREE_VIEW (display_page_tree->priv->treeview),
 				     display_page_tree->priv->main_column);
 
+#if GTK_MAJOR_VERSION >= 4
+	pixbuf_width = pixbuf_height = 16;
+#else
 	gtk_icon_size_lookup (RB_DISPLAY_PAGE_ICON_SIZE, &pixbuf_width, &pixbuf_height);
+#endif
 	display_page_tree->priv->blank_pixbuf = gdk_pixbuf_new (GDK_COLORSPACE_RGB, TRUE, 8, pixbuf_width, pixbuf_height);
 	gdk_pixbuf_fill (display_page_tree->priv->blank_pixbuf, 0);
 
@@ -926,8 +973,9 @@ impl_constructed (GObject *object)
 						 NULL);
 	g_signal_connect_object (renderer, "edited", G_CALLBACK (source_name_edited_cb), display_page_tree, 0);
 
-	g_object_set (display_page_tree->priv->treeview, "show-expanders", FALSE, NULL);
 	display_page_tree->priv->title_renderer = renderer;
+#if GTK_MAJOR_VERSION < 4
+	g_object_set (display_page_tree->priv->treeview, "show-expanders", FALSE, NULL);
 
 	/* Expander */
 	renderer = gossip_cell_renderer_expander_new ();
@@ -938,6 +986,7 @@ impl_constructed (GObject *object)
 						 display_page_tree,
 						 NULL);
 	display_page_tree->priv->expander_renderer = renderer;
+#endif
 
 	/* toolbar actions */
 	app = g_application_get_default ();
@@ -950,6 +999,13 @@ impl_constructed (GObject *object)
 	g_simple_action_set_enabled (display_page_tree->priv->eject_action, FALSE);
 
 	/* toolbar */
+#if GTK_MAJOR_VERSION >= 4
+	box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	display_page_tree->priv->toolbar = box;
+	gtk_widget_add_css_class (box, "toolbar");
+	gtk_widget_add_css_class (box, "sidebar-toolbar");
+	gtk_grid_attach (GTK_GRID (display_page_tree), box, 0, 1, 1, 1);
+#else
 	display_page_tree->priv->toolbar = gtk_toolbar_new ();
 	gtk_toolbar_set_style (GTK_TOOLBAR (display_page_tree->priv->toolbar), GTK_TOOLBAR_ICONS);
 	gtk_toolbar_set_icon_size (GTK_TOOLBAR (display_page_tree->priv->toolbar), GTK_ICON_SIZE_MENU);
@@ -966,8 +1022,26 @@ impl_constructed (GObject *object)
 	gtk_container_add (GTK_CONTAINER (tool_item), box);
 	gtk_toolbar_insert (GTK_TOOLBAR (display_page_tree->priv->toolbar), tool_item, -1);
 
+#endif
+
 	display_page_tree->priv->add_menubutton = gtk_menu_button_new ();
 	icon = g_themed_icon_new_with_default_fallbacks ("list-add-symbolic");
+#if GTK_MAJOR_VERSION >= 4
+	image = gtk_image_new_from_gicon (icon);
+	gtk_menu_button_set_child (GTK_MENU_BUTTON (display_page_tree->priv->add_menubutton), image);
+	gtk_box_append (GTK_BOX (box), display_page_tree->priv->add_menubutton);
+	g_object_unref (icon);
+
+	{
+		GtkShortcutController *shortcuts = GTK_SHORTCUT_CONTROLLER (gtk_shortcut_controller_new ());
+		GtkShortcut *shortcut = gtk_shortcut_new (gtk_keyval_trigger_new (GDK_KEY_A, GDK_ALT_MASK),
+			gtk_callback_action_new (open_add_menu, display_page_tree->priv->add_menubutton, NULL));
+
+		gtk_shortcut_controller_set_scope (shortcuts, GTK_SHORTCUT_SCOPE_GLOBAL);
+		gtk_shortcut_controller_add_shortcut (shortcuts, shortcut);
+		gtk_widget_add_controller (GTK_WIDGET (display_page_tree), GTK_EVENT_CONTROLLER (shortcuts));
+	}
+#else
 	image = gtk_image_new_from_gicon (icon, GTK_ICON_SIZE_MENU);
 	gtk_button_set_image (GTK_BUTTON (display_page_tree->priv->add_menubutton), image);
 	gtk_box_pack_start (GTK_BOX (box), display_page_tree->priv->add_menubutton, FALSE, FALSE, 0);
@@ -982,6 +1056,8 @@ impl_constructed (GObject *object)
 				    GTK_ACCEL_VISIBLE);
 	g_object_unref (accel_group);
 
+#endif
+
 	builder = rb_builder_load ("display-page-add-menu.ui", NULL);
 	menu = G_MENU_MODEL (gtk_builder_get_object (builder, "display-page-add-menu"));
 	rb_application_link_shared_menus (RB_APPLICATION (g_application_get_default ()), G_MENU (menu));
@@ -990,9 +1066,15 @@ impl_constructed (GObject *object)
 
 	button = gtk_button_new ();
 	icon = g_themed_icon_new_with_default_fallbacks ("list-remove-symbolic");
+#if GTK_MAJOR_VERSION >= 4
+	image = gtk_image_new_from_gicon (icon);
+	gtk_button_set_child (GTK_BUTTON (button), image);
+	gtk_box_append (GTK_BOX (box), button);
+#else
 	image = gtk_image_new_from_gicon (icon, GTK_ICON_SIZE_MENU);
 	gtk_button_set_image (GTK_BUTTON (button), image);
 	gtk_box_pack_start (GTK_BOX (box), button, FALSE, FALSE, 0);
+#endif
 	g_object_unref (icon);
 
 	gtk_actionable_set_action_name (GTK_ACTIONABLE (button), "app.display-page-remove");
@@ -1000,9 +1082,15 @@ impl_constructed (GObject *object)
 	/* maybe this should be a column in the tree instead.. */
 	button = gtk_button_new ();
 	icon = g_themed_icon_new_with_default_fallbacks ("media-eject-symbolic");
+#if GTK_MAJOR_VERSION >= 4
+	image = gtk_image_new_from_gicon (icon);
+	gtk_button_set_child (GTK_BUTTON (button), image);
+	gtk_box_append (GTK_BOX (box), button);
+#else
 	image = gtk_image_new_from_gicon (icon, GTK_ICON_SIZE_MENU);
 	gtk_button_set_image (GTK_BUTTON (button), image);
 	gtk_box_pack_start (GTK_BOX (box), button, FALSE, FALSE, 0);
+#endif
 	g_object_unref (icon);
 	
 	gtk_actionable_set_action_name (GTK_ACTIONABLE (button), "app.display-page-eject");
@@ -1018,7 +1106,11 @@ impl_constructed (GObject *object)
 						display_page_tree,
 						NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled), display_page_tree->priv->treeview);
+#else
 	gtk_container_add (GTK_CONTAINER (scrolled), display_page_tree->priv->treeview);
+#endif
 }
 
 static void

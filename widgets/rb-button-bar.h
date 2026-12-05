@@ -59,8 +59,12 @@ GType		rb_button_bar_get_type		(void);
 
 GtkWidget *	rb_button_bar_new		(GMenuModel *model, GObject *target);
 
+#if GTK_MAJOR_VERSION >= 4
+void rb_button_bar_set_shortcuts_enabled (RBButtonBar *bar, gboolean enabled);
+#else
 void		rb_button_bar_add_accelerators	(RBButtonBar *bar, GtkAccelGroup *group);
 void		rb_button_bar_remove_accelerators (RBButtonBar *bar, GtkAccelGroup *group);
+#endif
 
 G_END_DECLS
 

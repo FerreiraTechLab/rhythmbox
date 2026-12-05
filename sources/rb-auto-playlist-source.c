@@ -207,7 +207,9 @@ rb_auto_playlist_source_constructed (GObject *object)
 	RBAutoPlaylistSourcePrivate *priv;
 	RBShell *shell;
 	RhythmDBEntryType *entry_type;
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 	GtkWidget *grid;
 	GMenu *section;
 	RBApplication *app = RB_APPLICATION (g_application_get_default ());
@@ -240,10 +242,18 @@ rb_auto_playlist_source_constructed (GObject *object)
 
 	/* set up toolbar */
 	g_object_get (source, "shell", &shell, NULL);
+#if GTK_MAJOR_VERSION < 4
 	g_object_get (shell, "accel-group", &accel_group, NULL);
+#endif
+#if GTK_MAJOR_VERSION >= 4
+	priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source));
+#else
 	priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source), accel_group);
+#endif
 
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (accel_group);
+#endif
 	g_object_unref (shell);
 
 	priv->search_action = rb_source_create_search_action (RB_SOURCE (source));

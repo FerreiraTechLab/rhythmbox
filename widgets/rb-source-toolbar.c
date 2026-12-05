@@ -37,7 +37,9 @@ static void rb_source_toolbar_init (RBSourceToolbar *toolbar);
 
 struct _RBSourceToolbarPrivate
 {
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 	RBDisplayPage *page;
 	RBSearchEntry *search_entry;
 	GtkWidget *search_popup;
@@ -70,7 +72,9 @@ enum
 {
 	PROP_0,
 	PROP_PAGE,
+#if GTK_MAJOR_VERSION < 4
 	PROP_ACCEL_GROUP,
+#endif
 };
 
 static void
@@ -80,6 +84,12 @@ source_selected_cb (GObject *object, GParamSpec *pspec, RBSourceToolbar *toolbar
 
 	g_object_get (object, "selected", &selected, NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	if (toolbar->priv->search_entry != NULL)
+		rb_search_entry_set_mnemonic (toolbar->priv->search_entry, selected);
+	if (toolbar->priv->button_bar != NULL)
+		rb_button_bar_set_shortcuts_enabled (RB_BUTTON_BAR (toolbar->priv->button_bar), selected);
+#else
 	if (selected) {
 		if (toolbar->priv->search_entry != NULL) {
 			rb_search_entry_set_mnemonic (toolbar->priv->search_entry, TRUE);
@@ -111,6 +121,7 @@ source_selected_cb (GObject *object, GParamSpec *pspec, RBSourceToolbar *toolbar
 							   toolbar->priv->accel_group);
 		}
 	}
+#endif
 }
 
 static void
@@ -130,9 +141,13 @@ search_cb (RBSearchEntry *search_entry, const char *text, RBSourceToolbar *toolb
 static void
 show_popup_cb (RBSearchEntry *search_entry, RBSourceToolbar *toolbar)
 {
+#if GTK_MAJOR_VERSION >= 4
+	gtk_popover_popup (GTK_POPOVER (toolbar->priv->search_popup));
+#else
 	gtk_menu_popup (GTK_MENU (toolbar->priv->search_popup),
 			NULL, NULL, NULL, NULL, 3,
 			gtk_get_current_event_time ());
+#endif
 }
 
 
@@ -152,8 +167,16 @@ impl_dispose (GObject *object)
 {
 	RBSourceToolbar *toolbar = RB_SOURCE_TOOLBAR (object);
 
+#if GTK_MAJOR_VERSION >= 4
+	if (toolbar->priv->search_popup != NULL) {
+		gtk_widget_unparent (toolbar->priv->search_popup);
+		toolbar->priv->search_popup = NULL;
+	}
+#else
 	g_clear_object (&toolbar->priv->accel_group);
 	g_clear_object (&toolbar->priv->search_popup);
+#endif
+	g_clear_object (&toolbar->priv->search_action);
 
 	G_OBJECT_CLASS (rb_source_toolbar_parent_class)->dispose (object);
 }
@@ -174,19 +197,28 @@ impl_constructed (GObject *object)
 		      NULL);
 	if (toolbar_menu != NULL) {
 		toolbar->priv->button_bar = rb_button_bar_new (toolbar_menu, G_OBJECT (toolbar->priv->page));
+#if GTK_MAJOR_VERSION < 4
 		gtk_widget_show_all (toolbar->priv->button_bar);
+#endif
 		gtk_grid_attach (GTK_GRID (toolbar), toolbar->priv->button_bar, 0, 0, 2 ,1);
 		g_object_unref (toolbar_menu);
 	} else {
+#if GTK_MAJOR_VERSION >= 4
+		blank = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+#else
 		blank = gtk_toolbar_new ();
-		gtk_widget_set_hexpand (blank, TRUE);
 		gtk_toolbar_set_style (GTK_TOOLBAR (blank), GTK_TOOLBAR_TEXT);
+#endif
+		gtk_widget_set_hexpand (blank, TRUE);
 		gtk_grid_attach (GTK_GRID (toolbar), blank, 0, 0, 2 ,1);
 	}
 
 	/* search entry gets created later if required */
 
-	g_signal_connect (toolbar->priv->page, "notify::selected", G_CALLBACK (source_selected_cb), toolbar);
+	g_signal_connect_object (toolbar->priv->page, "notify::selected", G_CALLBACK (source_selected_cb), toolbar, 0);
+#if GTK_MAJOR_VERSION >= 4
+	source_selected_cb (G_OBJECT (toolbar->priv->page), NULL, toolbar);
+#endif
 }
 
 static void
@@ -198,9 +230,11 @@ impl_get_property (GObject *object, guint prop_id, GValue *value, GParamSpec *ps
 	case PROP_PAGE:
 		g_value_set_object (value, toolbar->priv->page);
 		break;
+#if GTK_MAJOR_VERSION < 4
 	case PROP_ACCEL_GROUP:
 		g_value_set_object (value, toolbar->priv->accel_group);
 		break;
+#endif
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -216,9 +250,11 @@ impl_set_property (GObject *object, guint prop_id, const GValue *value, GParamSp
 	case PROP_PAGE:
 		toolbar->priv->page = g_value_get_object (value);	/* don't take a ref */
 		break;
+#if GTK_MAJOR_VERSION < 4
 	case PROP_ACCEL_GROUP:
 		toolbar->priv->accel_group = g_value_dup_object (value);
 		break;
+#endif
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -256,6 +292,7 @@ rb_source_toolbar_class_init (RBSourceToolbarClass *klass)
 							      "RBDisplayPage instance",
 							      RB_TYPE_DISPLAY_PAGE,
 							      G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY));
+#if GTK_MAJOR_VERSION < 4
 	/**
 	 * RBSourceToolbar:accel-group:
 	 *
@@ -268,6 +305,7 @@ rb_source_toolbar_class_init (RBSourceToolbarClass *klass)
 							      "GtkAccelGroup instance",
 							      GTK_TYPE_ACCEL_GROUP,
 							      G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY));
+#endif
 	g_type_class_add_private (klass, sizeof (RBSourceToolbarPrivate));
 }
 
@@ -283,12 +321,18 @@ rb_source_toolbar_class_init (RBSourceToolbarClass *klass)
  * Return value: the #RBSourceToolbar
  */
 RBSourceToolbar *
+#if GTK_MAJOR_VERSION >= 4
+rb_source_toolbar_new (RBDisplayPage *page)
+#else
 rb_source_toolbar_new (RBDisplayPage *page, GtkAccelGroup *accel_group)
+#endif
 {
 	GObject *object;
 	object = g_object_new (RB_TYPE_SOURCE_TOOLBAR,
 			       "page", page,
+#if GTK_MAJOR_VERSION < 4
 			       "accel-group", accel_group,
+#endif
 			       "column-spacing", 6,
 			       "column-homogeneous", TRUE,
 			       "row-spacing", 6,
@@ -320,6 +364,18 @@ search_state_notify_cb (GObject *action, GParamSpec *pspec, RBSourceToolbar *too
 	}
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+focus_toolbar_search (GtkWidget *widget, GVariant *args, gpointer data)
+{
+	RBSourceToolbar *toolbar = RB_SOURCE_TOOLBAR (widget);
+	gboolean selected;
+
+	g_object_get (toolbar->priv->page, "selected", &selected, NULL);
+	return selected && gtk_widget_grab_focus (GTK_WIDGET (toolbar->priv->search_entry));
+}
+#endif
+
 static void
 add_search_entry (RBSourceToolbar *toolbar, gboolean menu)
 {
@@ -329,6 +385,18 @@ add_search_entry (RBSourceToolbar *toolbar, gboolean menu)
 	gtk_grid_attach (GTK_GRID (toolbar), GTK_WIDGET (toolbar->priv->search_entry), 2, 0, 1, 1);
 
 	g_signal_connect (toolbar->priv->search_entry, "search", G_CALLBACK (search_cb), toolbar);
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkShortcutController *controller = GTK_SHORTCUT_CONTROLLER (gtk_shortcut_controller_new ());
+		GtkShortcut *shortcut = gtk_shortcut_new (gtk_keyval_trigger_new (GDK_KEY_f, GDK_CONTROL_MASK),
+							 gtk_callback_action_new (focus_toolbar_search, NULL, NULL));
+
+		gtk_shortcut_controller_set_scope (controller, GTK_SHORTCUT_SCOPE_GLOBAL);
+		gtk_shortcut_controller_add_shortcut (controller, shortcut);
+		gtk_widget_add_controller (GTK_WIDGET (toolbar), GTK_EVENT_CONTROLLER (controller));
+	}
+	source_selected_cb (G_OBJECT (toolbar->priv->page), NULL, toolbar);
+#endif
 }
 
 /**
@@ -347,13 +415,18 @@ rb_source_toolbar_add_search_entry_menu (RBSourceToolbar *toolbar, GMenuModel *s
 
 	add_search_entry (toolbar, TRUE);
 
+#if GTK_MAJOR_VERSION >= 4
+	toolbar->priv->search_popup = gtk_popover_menu_new_from_model (search_menu);
+	gtk_widget_set_parent (toolbar->priv->search_popup, GTK_WIDGET (toolbar->priv->search_entry));
+#else
 	toolbar->priv->search_popup = gtk_menu_new_from_model (search_menu);
 	gtk_menu_attach_to_widget (GTK_MENU (toolbar->priv->search_popup), GTK_WIDGET (toolbar), NULL);
 	g_object_ref_sink (toolbar->priv->search_popup);
+#endif
 	toolbar->priv->search_action = g_object_ref (search_action);
 
 	g_signal_connect (toolbar->priv->search_entry, "show-popup", G_CALLBACK (show_popup_cb), toolbar);
-	g_signal_connect (toolbar->priv->search_action, "notify::state", G_CALLBACK (search_state_notify_cb), toolbar);
+	g_signal_connect_object (toolbar->priv->search_action, "notify::state", G_CALLBACK (search_state_notify_cb), toolbar, 0);
 	search_state_notify_cb (G_OBJECT (toolbar->priv->search_action), NULL, toolbar);
 }
 

@@ -32,7 +32,6 @@
 #include <stdlib.h>
 
 #include <glib/gi18n.h>
-#include <gdk/gdkkeysyms.h>
 #include <gtk/gtk.h>
 
 #include "rb-property-view.h"
@@ -68,9 +67,12 @@ static void rb_property_view_post_row_deleted_cb (GtkTreeModel *model,
 						  RBPropertyView *view);
 static gboolean rb_property_view_popup_menu_cb (GtkTreeView *treeview,
 						RBPropertyView *view);
+static void rb_property_view_pointer_popup (RBPropertyView *view, int x, int y);
+#if GTK_MAJOR_VERSION < 4
 static gboolean rb_property_view_button_press_cb (GtkTreeView *tree,
 						  GdkEventButton *event,
 						  RBPropertyView *view);
+#endif
 
 struct RBPropertyViewPrivate
 {
@@ -129,7 +131,11 @@ enum
 
 static guint rb_property_view_signals[LAST_SIGNAL] = { 0 };
 
+#if GTK_MAJOR_VERSION >= 4
+G_DEFINE_TYPE (RBPropertyView, rb_property_view, GTK_TYPE_BOX)
+#else
 G_DEFINE_TYPE (RBPropertyView, rb_property_view, GTK_TYPE_SCROLLED_WINDOW)
+#endif
 
 static void
 rb_property_view_class_init (RBPropertyViewClass *klass)
@@ -472,13 +478,15 @@ rb_property_view_new (RhythmDB *db,
 	RBPropertyView *view;
 
 	view = RB_PROPERTY_VIEW (g_object_new (RB_TYPE_PROPERTY_VIEW,
+#if GTK_MAJOR_VERSION < 4
 					       "hadjustment", NULL,
 					       "vadjustment", NULL,
 					       "hscrollbar_policy", GTK_POLICY_AUTOMATIC,
 					       "vscrollbar_policy", GTK_POLICY_AUTOMATIC,
+					       "shadow_type", GTK_SHADOW_NONE,
+#endif
 					       "hexpand", TRUE,
 					       "vexpand", TRUE,
-					       "shadow_type", GTK_SHADOW_NONE,
 					       "db", db,
 					       "prop", propid,
 					       "title", title,
@@ -686,6 +694,29 @@ rb_property_view_cell_data_func (GtkTreeViewColumn *column,
 	g_free (title);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+property_view_context_pressed (GtkGestureClick *gesture, int n_press, double x, double y, RBPropertyView *view)
+{
+	int bin_x, bin_y;
+
+	gtk_tree_view_convert_widget_to_bin_window_coords (GTK_TREE_VIEW (view->priv->treeview),
+							  x, y, &bin_x, &bin_y);
+	rb_property_view_pointer_popup (view, bin_x, bin_y);
+	gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+}
+
+static gboolean
+property_view_context_key (GtkEventControllerKey *controller, guint keyval, guint keycode,
+			   GdkModifierType state, RBPropertyView *view)
+{
+	if (keyval != GDK_KEY_Menu && (keyval != GDK_KEY_F10 || !(state & GDK_SHIFT_MASK)))
+		return FALSE;
+
+	return rb_property_view_popup_menu_cb (GTK_TREE_VIEW (view->priv->treeview), view);
+}
+#endif
+
 static void
 rb_property_view_constructed (GObject *object)
 {
@@ -711,6 +742,25 @@ rb_property_view_constructed (GObject *object)
 			         G_CALLBACK (rb_property_view_selection_changed_cb),
 			         view,
 				 0);
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkWidget *scrolled_window = gtk_scrolled_window_new ();
+		GtkGesture *click = gtk_gesture_click_new ();
+		GtkEventController *keys = gtk_event_controller_key_new ();
+
+		gtk_widget_set_hexpand (scrolled_window, TRUE);
+		gtk_widget_set_vexpand (scrolled_window, TRUE);
+		gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled_window), view->priv->treeview);
+		gtk_box_append (GTK_BOX (view), scrolled_window);
+
+		gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (click), GDK_BUTTON_SECONDARY);
+		gtk_event_controller_set_propagation_phase (GTK_EVENT_CONTROLLER (click), GTK_PHASE_CAPTURE);
+		g_signal_connect_object (click, "pressed", G_CALLBACK (property_view_context_pressed), view, 0);
+		gtk_widget_add_controller (view->priv->treeview, GTK_EVENT_CONTROLLER (click));
+		g_signal_connect_object (keys, "key-pressed", G_CALLBACK (property_view_context_key), view, 0);
+		gtk_widget_add_controller (view->priv->treeview, keys);
+	}
+#else
 	g_signal_connect_object (G_OBJECT (view->priv->treeview),
 				 "popup_menu",
 				 G_CALLBACK (rb_property_view_popup_menu_cb),
@@ -724,6 +774,7 @@ rb_property_view_constructed (GObject *object)
 				 0);
 
 	gtk_container_add (GTK_CONTAINER (view), view->priv->treeview);
+#endif
 
 	rb_property_view_set_model_internal (view, rhythmdb_property_model_new (view->priv->db, view->priv->propid));
 	if (view->priv->draggable)
@@ -972,42 +1023,44 @@ rb_property_view_set_column_visible (RBPropertyView *view, gboolean visible)
 	gtk_tree_view_column_set_visible (view->priv->column, visible);
 }
 
-static gboolean
-rb_property_view_button_press_cb (GtkTreeView *tree,
-				  GdkEventButton *event,
-				  RBPropertyView *view)
+static void
+rb_property_view_pointer_popup (RBPropertyView *view, int x, int y)
 {
+	GtkTreeView *tree = GTK_TREE_VIEW (view->priv->treeview);
+	GtkTreePath *path = NULL;
+	GtkTreeIter iter;
 
-	if (event->button == 3) {
-		GtkTreeSelection *selection;
-		GtkTreePath *path;
+	gtk_tree_view_get_path_at_pos (tree, x, y, &path, NULL, NULL, NULL);
+	if (path == NULL) {
+		gtk_tree_selection_unselect_all (gtk_tree_view_get_selection (tree));
+	} else {
+		GtkTreeModel *model = gtk_tree_view_get_model (tree);
 
-		selection = gtk_tree_view_get_selection (GTK_TREE_VIEW (view->priv->treeview));
+		if (gtk_tree_model_get_iter (model, &iter, path)) {
+			char *value;
+			GList row = { NULL, NULL, NULL };
 
-		gtk_tree_view_get_path_at_pos (GTK_TREE_VIEW (view->priv->treeview), event->x, event->y, &path, NULL, NULL, NULL);
-		if (path == NULL) {
-			gtk_tree_selection_unselect_all (selection);
-		} else {
-			GtkTreeModel *model;
-			GtkTreeIter iter;
-			char *val;
-			GList *lst = NULL;
-
-			model = gtk_tree_view_get_model (GTK_TREE_VIEW (view->priv->treeview));
-			if (gtk_tree_model_get_iter (model, &iter, path)) {
-				gtk_tree_model_get (model, &iter,
-						    RHYTHMDB_PROPERTY_MODEL_COLUMN_TITLE, &val, -1);
-				lst = g_list_prepend (lst, (gpointer) val);
-				rb_property_view_set_selection (view, lst);
-				g_free (val);
-			}
+			gtk_tree_model_get (model, &iter, RHYTHMDB_PROPERTY_MODEL_COLUMN_TITLE, &value, -1);
+			row.data = value;
+			rb_property_view_set_selection (view, &row);
+			g_free (value);
 		}
-		g_signal_emit (G_OBJECT (view), rb_property_view_signals[SHOW_POPUP], 0);
-		return TRUE;
+		gtk_tree_path_free (path);
 	}
-
-	return FALSE;
+	g_signal_emit (view, rb_property_view_signals[SHOW_POPUP], 0);
 }
+
+#if GTK_MAJOR_VERSION < 4
+static gboolean
+rb_property_view_button_press_cb (GtkTreeView *tree, GdkEventButton *event, RBPropertyView *view)
+{
+	if (event->button != GDK_BUTTON_SECONDARY)
+		return FALSE;
+
+	rb_property_view_pointer_popup (view, event->x, event->y);
+	return TRUE;
+}
+#endif
 
 /**
  * rb_property_view_set_search_func:

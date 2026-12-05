@@ -49,20 +49,30 @@ static void rb_search_entry_activate_cb (GtkEntry *gtkentry,
 static void rb_search_entry_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec);
 static void rb_search_entry_get_property (GObject *object, guint prop_id, GValue *value, GParamSpec *pspec);
 static void button_clicked_cb (GtkButton *button, RBSearchEntry *entry);
+#if GTK_MAJOR_VERSION >= 4
+static void rb_search_entry_focus_left_cb (GtkEventControllerFocus *controller, RBSearchEntry *entry);
+static gboolean rb_search_entry_widget_grab_focus (GtkWidget *widget);
+#else
 static gboolean rb_search_entry_focus_out_event_cb (GtkWidget *widget,
 				                    GdkEventFocus *event,
 				                    RBSearchEntry *entry);
-static void rb_search_entry_clear_cb (GtkEntry *entry,
-				      GtkEntryIconPosition icon_pos,
+static void rb_search_entry_widget_grab_focus (GtkWidget *widget);
+#endif
+static void rb_search_entry_clear_cb (GtkEntry *entry, GtkEntryIconPosition icon_pos,
+#if GTK_MAJOR_VERSION < 4
 				      GdkEvent *event,
+#endif
 				      RBSearchEntry *search_entry);
 static void rb_search_entry_update_icons (RBSearchEntry *entry);
-static void rb_search_entry_widget_grab_focus (GtkWidget *widget);
 
 struct RBSearchEntryPrivate
 {
 	GtkWidget *entry;
 	GtkWidget *button;
+#if GTK_MAJOR_VERSION >= 4
+	GtkEventController *mnemonic;
+	gboolean mnemonic_enabled;
+#endif
 
 	gboolean has_popup;
 	gboolean explicit_mode;
@@ -234,24 +244,43 @@ rb_search_entry_constructed (GObject *object)
 						 _("Select the search type"));
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_hexpand (entry->priv->entry, TRUE);
+	gtk_box_append (GTK_BOX (entry), entry->priv->entry);
+#else
 	gtk_box_pack_start (GTK_BOX (entry), entry->priv->entry, TRUE, TRUE, 0);
+#endif
 
 	g_signal_connect_object (G_OBJECT (entry->priv->entry),
 				 "changed",
 				 G_CALLBACK (rb_search_entry_changed_cb),
 				 entry, 0);
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkEventController *focus = gtk_event_controller_focus_new ();
+
+		g_signal_connect_object (focus, "leave", G_CALLBACK (rb_search_entry_focus_left_cb), entry, 0);
+		gtk_widget_add_controller (entry->priv->entry, focus);
+	}
+#else
 	g_signal_connect_object (G_OBJECT (entry->priv->entry),
 				 "focus_out_event",
 				 G_CALLBACK (rb_search_entry_focus_out_event_cb),
 				 entry, 0);
+#endif
 	g_signal_connect_object (G_OBJECT (entry->priv->entry),
 				 "activate",
 				 G_CALLBACK (rb_search_entry_activate_cb),
 				 entry, 0);
 
 	entry->priv->button = gtk_button_new_with_label (_("Search"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (entry), entry->priv->button);
+	gtk_widget_hide (entry->priv->button);
+#else
 	gtk_box_pack_start (GTK_BOX (entry), entry->priv->button, FALSE, FALSE, 0);
 	gtk_widget_set_no_show_all (entry->priv->button, TRUE);
+#endif
 	g_signal_connect_object (entry->priv->button,
 				 "clicked",
 				 G_CALLBACK (button_clicked_cb),
@@ -308,6 +337,7 @@ rb_search_entry_finalize (GObject *object)
 
 	g_return_if_fail (entry->priv != NULL);
 
+	g_clear_handle_id (&entry->priv->timeout, g_source_remove);
 	G_OBJECT_CLASS (rb_search_entry_parent_class)->finalize (object);
 }
 
@@ -351,7 +381,7 @@ rb_search_entry_clear (RBSearchEntry *entry)
 
 	entry->priv->clearing = TRUE;
 
-	gtk_entry_set_text (GTK_ENTRY (entry->priv->entry), "");
+	rb_search_entry_set_text (entry, "");
 
 	entry->priv->clearing = FALSE;
 }
@@ -367,8 +397,12 @@ rb_search_entry_clear (RBSearchEntry *entry)
 void
 rb_search_entry_set_text (RBSearchEntry *entry, const char *text)
 {
+#if GTK_MAJOR_VERSION >= 4
+	gtk_editable_set_text (GTK_EDITABLE (entry->priv->entry), text ? text : "");
+#else
 	gtk_entry_set_text (GTK_ENTRY (entry->priv->entry),
 			    text ? text : "");
+#endif
 }
 
 /**
@@ -384,6 +418,16 @@ rb_search_entry_set_placeholder (RBSearchEntry *entry, const char *text)
 	gtk_entry_set_placeholder_text (GTK_ENTRY (entry->priv->entry), text);
 }
 
+const char *
+rb_search_entry_get_text (RBSearchEntry *entry)
+{
+#if GTK_MAJOR_VERSION >= 4
+	return gtk_editable_get_text (GTK_EDITABLE (entry->priv->entry));
+#else
+	return gtk_entry_get_text (GTK_ENTRY (entry->priv->entry));
+#endif
+}
+
 static void
 rb_search_entry_update_icons (RBSearchEntry *entry)
 {
@@ -391,7 +435,7 @@ rb_search_entry_update_icons (RBSearchEntry *entry)
 	const char *icon;
 
 	icon = NULL;
-	text = gtk_entry_get_text (GTK_ENTRY (entry->priv->entry));
+	text = rb_search_entry_get_text (entry);
 	if (text && *text) {
 		icon = "edit-clear-symbolic";
 	}
@@ -418,7 +462,7 @@ rb_search_entry_changed_cb (GtkEditable *editable,
 	}
 
 	/* emit it now if we're clearing the entry */
-	text = gtk_entry_get_text (GTK_ENTRY (entry->priv->entry));
+	text = rb_search_entry_get_text (entry);
 	if (text != NULL && text[0] != '\0') {
 		gtk_widget_set_sensitive (entry->priv->button, TRUE);
 		entry->priv->timeout = g_timeout_add (300, (GSourceFunc) rb_search_entry_timeout_cb, entry);
@@ -435,34 +479,40 @@ rb_search_entry_timeout_cb (RBSearchEntry *entry)
 {
 	const char *text;
 
-	text = gtk_entry_get_text (GTK_ENTRY (entry->priv->entry));
+	text = rb_search_entry_get_text (entry);
+	entry->priv->timeout = 0;
 
 	if (entry->priv->explicit_mode == FALSE) {
 		g_signal_emit (G_OBJECT (entry), rb_search_entry_signals[SEARCH], 0, text);
 	}
-	entry->priv->timeout = 0;
 
 	return FALSE;
 }
 
-static gboolean
-rb_search_entry_focus_out_event_cb (GtkWidget *widget,
-				    GdkEventFocus *event,
-				    RBSearchEntry *entry)
+static void
+flush_search (RBSearchEntry *entry)
 {
 	if (entry->priv->timeout == 0)
-		return FALSE;
+		return;
 
-	g_source_remove (entry->priv->timeout);
-	entry->priv->timeout = 0;
+	g_clear_handle_id (&entry->priv->timeout, g_source_remove);
+	rb_search_entry_timeout_cb (entry);
+}
 
-	if (entry->priv->explicit_mode == FALSE) {
-		g_signal_emit (G_OBJECT (entry), rb_search_entry_signals[SEARCH], 0,
-			       gtk_entry_get_text (GTK_ENTRY (entry->priv->entry)));
-	}
-
+#if GTK_MAJOR_VERSION >= 4
+static void
+rb_search_entry_focus_left_cb (GtkEventControllerFocus *controller, RBSearchEntry *entry)
+{
+	flush_search (entry);
+}
+#else
+static gboolean
+rb_search_entry_focus_out_event_cb (GtkWidget *widget, GdkEventFocus *event, RBSearchEntry *entry)
+{
+	flush_search (entry);
 	return FALSE;
 }
+#endif
 
 /**
  * rb_search_entry_searching:
@@ -478,7 +528,7 @@ rb_search_entry_searching (RBSearchEntry *entry)
 	if (entry->priv->explicit_mode) {
 		return entry->priv->searching;
 	} else {
-		return strcmp ("", gtk_entry_get_text (GTK_ENTRY (entry->priv->entry))) != 0;
+		return strcmp ("", rb_search_entry_get_text (entry)) != 0;
 	}
 }
 
@@ -489,7 +539,7 @@ rb_search_entry_activate_cb (GtkEntry *gtkentry,
 	entry->priv->searching = TRUE;
 	rb_search_entry_update_icons (entry);
 	g_signal_emit (G_OBJECT (entry), rb_search_entry_signals[ACTIVATE], 0,
-		       gtk_entry_get_text (GTK_ENTRY (entry->priv->entry)));
+		       rb_search_entry_get_text (entry));
 }
 
 static void
@@ -498,7 +548,7 @@ button_clicked_cb (GtkButton *button, RBSearchEntry *entry)
 	entry->priv->searching = TRUE;
 	rb_search_entry_update_icons (entry);
 	g_signal_emit (G_OBJECT (entry), rb_search_entry_signals[SEARCH], 0,
-		       gtk_entry_get_text (GTK_ENTRY (entry->priv->entry)));
+		       rb_search_entry_get_text (entry));
 }
 
 /**
@@ -513,16 +563,27 @@ rb_search_entry_grab_focus (RBSearchEntry *entry)
 	gtk_widget_grab_focus (GTK_WIDGET (entry->priv->entry));
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+rb_search_entry_widget_grab_focus (GtkWidget *widget)
+{
+	return gtk_widget_grab_focus (RB_SEARCH_ENTRY (widget)->priv->entry);
+}
+#else
 static void
 rb_search_entry_widget_grab_focus (GtkWidget *widget)
 {
 	rb_search_entry_grab_focus (RB_SEARCH_ENTRY (widget));
 }
 
+#endif
+
 static void
 rb_search_entry_clear_cb (GtkEntry *entry,
 			  GtkEntryIconPosition icon_pos,
+#if GTK_MAJOR_VERSION < 4
 			  GdkEvent *event,
+#endif
 			  RBSearchEntry *search_entry)
 {
 	if (icon_pos == GTK_ENTRY_ICON_PRIMARY) {
@@ -531,6 +592,16 @@ rb_search_entry_clear_cb (GtkEntry *entry,
 		rb_search_entry_set_text (search_entry, "");
 	}
 }
+
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+focus_search_mnemonic (GtkWidget *widget, GVariant *args, gpointer data)
+{
+	RBSearchEntry *entry = data;
+
+	return entry->priv->mnemonic_enabled && gtk_widget_grab_focus (widget);
+}
+#endif
 
 /**
  * rb_search_entry_set_mnemonic:
@@ -543,7 +614,9 @@ rb_search_entry_clear_cb (GtkEntry *entry,
 void
 rb_search_entry_set_mnemonic (RBSearchEntry *entry, gboolean enable)
 {
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *toplevel;
+#endif
 	guint keyval;
 	gunichar accel = 0;
 
@@ -553,6 +626,19 @@ rb_search_entry_set_mnemonic (RBSearchEntry *entry, gboolean enable)
 		keyval = gdk_unicode_to_keyval ('s');
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	if (entry->priv->mnemonic == NULL) {
+		GtkShortcutController *controller = GTK_SHORTCUT_CONTROLLER (gtk_shortcut_controller_new ());
+		GtkShortcut *shortcut = gtk_shortcut_new (gtk_keyval_trigger_new (keyval, GDK_ALT_MASK),
+							 gtk_callback_action_new (focus_search_mnemonic, entry, NULL));
+
+		gtk_shortcut_controller_set_scope (controller, GTK_SHORTCUT_SCOPE_GLOBAL);
+		gtk_shortcut_controller_add_shortcut (controller, shortcut);
+		entry->priv->mnemonic = GTK_EVENT_CONTROLLER (controller);
+		gtk_widget_add_controller (entry->priv->entry, entry->priv->mnemonic);
+	}
+	entry->priv->mnemonic_enabled = enable;
+#else
 	toplevel = gtk_widget_get_toplevel (GTK_WIDGET (entry));
 	if (gtk_widget_is_toplevel (toplevel)) {
 		if (enable) {
@@ -561,4 +647,5 @@ rb_search_entry_set_mnemonic (RBSearchEntry *entry, gboolean enable)
 			gtk_window_remove_mnemonic (GTK_WINDOW (toplevel), keyval, entry->priv->entry);
 		}
 	}
+#endif
 }

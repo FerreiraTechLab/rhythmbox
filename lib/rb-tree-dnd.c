@@ -25,6 +25,95 @@
 
 #include "rb-debug.h"
 
+#if GTK_MAJOR_VERSION >= 4
+void
+rb_tree_dnd_enable_drop_indicator (GtkTreeView *tree)
+{
+	GdkContentFormats *formats = gdk_content_formats_new (NULL, 0);
+
+	/* Initialize the tree's row indicator. Our controller accepts the drops. */
+	gtk_tree_view_enable_model_drag_dest (tree, formats, 0);
+	gdk_content_formats_unref (formats);
+}
+
+typedef struct {
+	GdkDrop *drop;
+	char *format;
+	const char *formats[2];
+	GdkDragAction action;
+	RbTreeDropTextFunc callback;
+	gpointer data;
+	GDestroyNotify destroy;
+} DropRead;
+
+static void
+drop_read_complete (DropRead *read, gboolean accepted)
+{
+	gdk_drop_finish (read->drop, accepted ? read->action : 0);
+	read->destroy (read->data);
+	g_object_unref (read->drop);
+	g_free (read->format);
+	g_free (read);
+}
+
+static void
+drop_text_received (GObject *object, GAsyncResult *result, gpointer data)
+{
+	DropRead *read = data;
+	GMemoryOutputStream *output = G_MEMORY_OUTPUT_STREAM (object);
+	gssize length;
+	const char *bytes;
+	gboolean accepted = FALSE;
+
+	length = g_output_stream_splice_finish (G_OUTPUT_STREAM (output), result, NULL);
+	bytes = g_memory_output_stream_get_data (output);
+	if (length > 0 && memchr (bytes, '\0', length) == NULL && g_utf8_validate (bytes, length, NULL)) {
+		char *text = g_strndup (bytes, length);
+
+		accepted = read->callback (read->format, text, read->data);
+		g_free (text);
+	}
+	drop_read_complete (read, accepted);
+}
+
+static void
+drop_stream_ready (GObject *object, GAsyncResult *result, gpointer data)
+{
+	DropRead *read = data;
+	GInputStream *input;
+	GOutputStream *output;
+	const char *mime_type;
+
+	input = gdk_drop_read_finish (read->drop, result, &mime_type, NULL);
+	if (input == NULL) {
+		drop_read_complete (read, FALSE);
+		return;
+	}
+
+	output = g_memory_output_stream_new_resizable ();
+	g_output_stream_splice_async (output, input,
+				      G_OUTPUT_STREAM_SPLICE_CLOSE_SOURCE | G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET,
+				      G_PRIORITY_DEFAULT, NULL, drop_text_received, read);
+	g_object_unref (output);
+	g_object_unref (input);
+}
+
+void
+rb_tree_dnd_read_text (GdkDrop *drop, const char *format, GdkDragAction action,
+		      RbTreeDropTextFunc callback, gpointer data, GDestroyNotify destroy)
+{
+	DropRead *read = g_new0 (DropRead, 1);
+
+	read->drop = g_object_ref (drop);
+	read->format = g_strdup (format);
+	read->formats[0] = read->format;
+	read->action = action;
+	read->callback = callback;
+	read->data = data;
+	read->destroy = destroy;
+	gdk_drop_read_async (drop, read->formats, G_PRIORITY_DEFAULT, NULL, drop_stream_ready, read);
+}
+#else
 #define RB_TREE_DND_STRING "RbTreeDndString"
 /* must be the same value as in gtk_tree_view.c */
 #define SCROLL_EDGE_SIZE 15
@@ -1055,3 +1144,5 @@ rb_tree_dnd_add_drag_dest_support (GtkTreeView *tree_view,
 	}
 }
 
+
+#endif

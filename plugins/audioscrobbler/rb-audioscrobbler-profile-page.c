@@ -612,7 +612,9 @@ init_actions (RBAudioscrobblerProfilePage *page)
 	RBShell *shell;
 	RBShellPlayer *player;
 	GObject *plugin;
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 	RhythmDBEntry *entry;
 	GActionMap *map;
 	char *action_name;
@@ -627,7 +629,9 @@ init_actions (RBAudioscrobblerProfilePage *page)
 	};
 
 	g_object_get (page, "shell", &shell, "plugin", &plugin, NULL);
+#if GTK_MAJOR_VERSION < 4
 	g_object_get (shell, "accel-group", &accel_group, NULL);
+#endif
 
 	map = G_ACTION_MAP (g_application_get_default ());
 	_rb_add_display_page_actions (map,
@@ -677,12 +681,18 @@ init_actions (RBAudioscrobblerProfilePage *page)
 	g_menu_append (page->priv->toolbar_menu, _("Download"), action_name);
 	g_free (action_name);
 
+#if GTK_MAJOR_VERSION >= 4
+	page->priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (page));
+#else
 	page->priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (page), accel_group);
+#endif
 	gtk_box_pack_start (GTK_BOX (page->priv->main_vbox), GTK_WIDGET (page->priv->toolbar), FALSE, FALSE, 0);
 
 	g_object_unref (shell);
 	g_object_unref (plugin);
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (accel_group);
+#endif
 }
 
 static void

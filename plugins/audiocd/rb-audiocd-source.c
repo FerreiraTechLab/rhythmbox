@@ -284,7 +284,9 @@ rb_audiocd_source_constructed (GObject *object)
 	RBAudioCdSource *source;
 	GtkCellRenderer *renderer;
 	GtkTreeViewColumn *extract;
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 	GtkBuilder *builder;
 	GtkWidget *grid;
 	GtkWidget *widget;
@@ -312,14 +314,22 @@ rb_audiocd_source_constructed (GObject *object)
 	g_object_get (shell,
 		      "db", &db,
 		      "shell-player", &shell_player,
+#if GTK_MAJOR_VERSION < 4
 		      "accel-group", &accel_group,
+#endif
 		      NULL);
 
 	_rb_add_display_page_actions (G_ACTION_MAP (g_application_get_default ()), G_OBJECT (shell), actions, G_N_ELEMENTS (actions));
 
 	/* source toolbar */
+#if GTK_MAJOR_VERSION >= 4
+	toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source));
+#else
 	toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (source), accel_group);
+#endif
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (accel_group);
+#endif
 
 	g_object_get (source, "entry-type", &entry_type, NULL);
 	query = rhythmdb_query_parse (db,

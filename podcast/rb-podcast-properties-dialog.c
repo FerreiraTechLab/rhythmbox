@@ -293,7 +293,9 @@ rb_podcast_properties_dialog_init (RBPodcastPropertiesDialog *dialog)
 {
 	GtkWidget  *content_area;
 	GtkBuilder *builder;
+#if GTK_MAJOR_VERSION < 4
 	AtkObject *lobj, *robj;
+#endif
 
 	dialog->priv = G_TYPE_INSTANCE_GET_PRIVATE (dialog,
 						    RB_TYPE_PODCAST_PROPERTIES_DIALOG,
@@ -306,16 +308,24 @@ rb_podcast_properties_dialog_init (RBPodcastPropertiesDialog *dialog)
 
 	content_area = gtk_dialog_get_content_area (GTK_DIALOG (dialog));
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_container_set_border_width (GTK_CONTAINER (dialog), 5);
+#endif
 	gtk_box_set_spacing (GTK_BOX (content_area), 2);
 
 	gtk_dialog_set_default_response (GTK_DIALOG (dialog),
 					 GTK_RESPONSE_OK);
 
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load ("podcast-properties-gtk4.ui", dialog);
+	gtk_box_append (GTK_BOX (content_area),
+			GTK_WIDGET (gtk_builder_get_object (builder, "podcastproperties")));
+#else
 	builder = rb_builder_load ("podcast-properties.ui", dialog);
 
 	gtk_container_add (GTK_CONTAINER (content_area),
 			   GTK_WIDGET (gtk_builder_get_object (builder, "podcastproperties")));
+#endif
 	dialog->priv->close_button = gtk_dialog_add_button (GTK_DIALOG (dialog),
 							    _("_Close"),
 							    GTK_RESPONSE_CLOSE);
@@ -350,6 +360,13 @@ rb_podcast_properties_dialog_init (RBPodcastPropertiesDialog *dialog)
 				 "rated",
 				 G_CALLBACK (rb_podcast_properties_dialog_rated_cb),
 				 G_OBJECT (dialog), 0);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (gtk_builder_get_object (builder, "ratingVBox")), dialog->priv->rating);
+	gtk_accessible_update_relation (GTK_ACCESSIBLE (dialog->priv->rating),
+					GTK_ACCESSIBLE_RELATION_LABELLED_BY,
+					GTK_ACCESSIBLE (gtk_builder_get_object (builder, "ratingDescLabel")),
+					NULL, -1);
+#else
 	gtk_container_add (GTK_CONTAINER (gtk_builder_get_object (builder, "ratingVBox")),
 			   dialog->priv->rating);
 
@@ -359,6 +376,8 @@ rb_podcast_properties_dialog_init (RBPodcastPropertiesDialog *dialog)
 	
 	atk_object_add_relationship (lobj, ATK_RELATION_LABEL_FOR, robj);
 	atk_object_add_relationship (robj, ATK_RELATION_LABELLED_BY, lobj);
+
+#endif
 
 	g_object_unref (builder);
 }
@@ -472,7 +491,11 @@ rb_podcast_properties_dialog_response_cb (GtkDialog *gtkdialog,
 	if (response_id != GTK_RESPONSE_OK)
 		goto cleanup;
 cleanup:
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 }
 
 static gboolean

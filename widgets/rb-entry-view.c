@@ -83,9 +83,7 @@
 #include <gio/gio.h>
 #include <glib.h>
 
-#if GTK_MAJOR_VERSION < 4
 #include "rb-tree-dnd.h"
-#endif
 #include "rb-entry-view.h"
 #include "rb-dialog.h"
 #include "rb-debug.h"
@@ -2025,10 +2023,12 @@ entry_drop (GtkDropTarget *target, const GValue *value, double x, double y, RBEn
 		text = g_string_free (uris, FALSE);
 	} else {
 		GBytes *bytes = g_value_get_boxed (value);
+		GdkDrop *drop = gtk_drop_target_get_current_drop (target);
 		gsize size;
 		const char *data;
 
-		if (bytes == NULL || content == NULL || g_object_get_data (G_OBJECT (content), ENTRY_DRAG_MODEL) == NULL)
+		if (bytes == NULL || content == NULL || drop == NULL ||
+		    !gdk_content_formats_contain_mime_type (gdk_drop_get_formats (drop), "application/x-rhythmbox-entry"))
 			return FALSE;
 
 		data = g_bytes_get_data (bytes, &size);
@@ -2086,6 +2086,7 @@ entry_view_setup_drag_and_drop (RBEntryView *view)
 		GType types[] = { G_TYPE_BYTES, GDK_TYPE_FILE_LIST };
 		GtkDropTarget *target = gtk_drop_target_new (G_TYPE_INVALID, GDK_ACTION_COPY | GDK_ACTION_MOVE);
 
+		rb_tree_dnd_enable_drop_indicator (GTK_TREE_VIEW (view->priv->treeview));
 		gtk_drop_target_set_gtypes (target, types, G_N_ELEMENTS (types));
 		g_signal_connect_object (target, "enter", G_CALLBACK (entry_drop_motion), view, 0);
 		g_signal_connect_object (target, "motion", G_CALLBACK (entry_drop_motion), view, 0);

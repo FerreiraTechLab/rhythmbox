@@ -45,6 +45,9 @@ struct _RBButtonBarPrivate
 	GHashTable *handlers;
 
 	int position;
+#if GTK_MAJOR_VERSION >= 4
+	gboolean shortcuts_enabled;
+#endif
 };
 
 G_DEFINE_TYPE (RBButtonBar, rb_button_bar, GTK_TYPE_GRID);
@@ -73,6 +76,15 @@ clear_handlers (RBButtonBar *bar)
 static void
 clear_button_bar (RBButtonBar *bar)
 {
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *child;
+
+	while ((child = gtk_widget_get_first_child (GTK_WIDGET (bar))) != NULL) {
+		if (!GTK_IS_LABEL (child) && !GTK_IS_SEPARATOR (child))
+			gtk_size_group_remove_widget (bar->priv->size_group, child);
+		gtk_grid_remove (GTK_GRID (bar), child);
+	}
+#else
 	GList *c, *l;
 
 	c = gtk_container_get_children (GTK_CONTAINER (bar));
@@ -82,6 +94,7 @@ clear_button_bar (RBButtonBar *bar)
 		gtk_container_remove (GTK_CONTAINER (bar), l->data);
 	}
 	g_list_free (c);
+#endif
 
 	bar->priv->position = 0;
 }
@@ -97,10 +110,28 @@ signal_button_clicked_cb (GtkButton *button, RBButtonBar *bar)
 static void
 items_changed_cb (GMenuModel *model, int position, int added, int removed, RBButtonBar *bar)
 {
+#if GTK_MAJOR_VERSION >= 4
+	gboolean restore_shortcuts = bar->priv->shortcuts_enabled;
+
+	rb_button_bar_set_shortcuts_enabled (bar, FALSE);
+#endif
 	clear_handlers (bar);
 	clear_button_bar (bar);
 	build_button_bar (bar);
+#if GTK_MAJOR_VERSION >= 4
+	rb_button_bar_set_shortcuts_enabled (bar, restore_shortcuts);
+#endif
 }
+
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+activate_button_shortcut (GtkWidget *widget, GVariant *args, gpointer data)
+{
+	RBButtonBar *bar = data;
+
+	return bar->priv->shortcuts_enabled && gtk_widget_is_sensitive (widget) && gtk_widget_activate (widget);
+}
+#endif
 
 static gboolean
 append_menu (RBButtonBar *bar, GMenuModel *menu, gboolean need_separator)
@@ -122,6 +153,7 @@ append_menu (RBButtonBar *bar, GMenuModel *menu, gboolean need_separator)
 		submenu = g_menu_model_get_item_link (menu, i, G_MENU_LINK_SECTION);
 		if (submenu != NULL) {
 			need_separator = append_menu (bar, submenu, TRUE);
+			g_object_unref (submenu);
 			continue;
 		}
 
@@ -150,7 +182,7 @@ append_menu (RBButtonBar *bar, GMenuModel *menu, gboolean need_separator)
 			button = gtk_menu_button_new ();
 			gtk_menu_button_set_menu_model (GTK_MENU_BUTTON (button), submenu);
 
-			g_object_set_data_full (G_OBJECT (button), "rb-menu-model", g_object_ref (submenu), (GDestroyNotify)g_object_unref);
+			g_object_set_data_full (G_OBJECT (button), "rb-menu-model", submenu, g_object_unref);
 		} else {
 			GMenuAttributeIter *iter;
 			const char *name;
@@ -202,12 +234,37 @@ append_menu (RBButtonBar *bar, GMenuModel *menu, gboolean need_separator)
 		}
 
 		gtk_widget_set_hexpand (button, FALSE);
+#if GTK_MAJOR_VERSION >= 4
+		gtk_widget_add_css_class (button, "flat");
+#else
 		gtk_button_set_relief (GTK_BUTTON (button), GTK_RELIEF_NONE);
+#endif
 
 		label_text = NULL;
 		g_menu_model_get_item_attribute (menu, i, "label", "s", &label_text);
 		label = gtk_label_new (g_dgettext (NULL, label_text));
 		g_object_set (label, "margin-start", 6, "margin-end", 6, NULL);
+#if GTK_MAJOR_VERSION >= 4
+		if (GTK_IS_MENU_BUTTON (button))
+			gtk_menu_button_set_child (GTK_MENU_BUTTON (button), label);
+		else
+			gtk_button_set_child (GTK_BUTTON (button), label);
+
+		if (g_menu_model_get_item_attribute (menu, i, "accel", "s", &accel)) {
+			GtkShortcutTrigger *trigger = gtk_shortcut_trigger_parse_string (accel);
+
+			if (trigger != NULL) {
+				GtkShortcutController *controller = GTK_SHORTCUT_CONTROLLER (gtk_shortcut_controller_new ());
+				GtkShortcut *shortcut = gtk_shortcut_new (trigger,
+					gtk_callback_action_new (activate_button_shortcut, bar, NULL));
+
+				gtk_shortcut_controller_set_scope (controller, GTK_SHORTCUT_SCOPE_GLOBAL);
+				gtk_shortcut_controller_add_shortcut (controller, shortcut);
+				gtk_widget_add_controller (button, GTK_EVENT_CONTROLLER (controller));
+			}
+			g_free (accel);
+		}
+#else
 		gtk_container_add (GTK_CONTAINER (button), label);
 
 		if (g_menu_model_get_item_attribute (menu, i, "accel", "s", &accel)) {
@@ -215,6 +272,7 @@ append_menu (RBButtonBar *bar, GMenuModel *menu, gboolean need_separator)
 		}
 
 		gtk_widget_show_all (button);
+#endif
 		gtk_size_group_add_widget (bar->priv->size_group, button);
 		gtk_grid_attach (GTK_GRID (bar), button, bar->priv->position++, 0, 1, 1);
 
@@ -258,6 +316,9 @@ static void
 impl_dispose (GObject *object)
 {
 	RBButtonBar *bar = RB_BUTTON_BAR (object);
+#if GTK_MAJOR_VERSION >= 4
+	rb_button_bar_set_shortcuts_enabled (bar, FALSE);
+#endif
 
 	clear_handlers (bar);
 	g_clear_object (&bar->priv->model);
@@ -363,6 +424,25 @@ rb_button_bar_new (GMenuModel *model, GObject *target)
 					 NULL));
 }
 
+#if GTK_MAJOR_VERSION >= 4
+void
+rb_button_bar_set_shortcuts_enabled (RBButtonBar *bar, gboolean enabled)
+{
+	GtkWidget *child;
+
+	if (bar->priv->shortcuts_enabled == enabled)
+		return;
+
+	bar->priv->shortcuts_enabled = enabled;
+	for (child = gtk_widget_get_first_child (GTK_WIDGET (bar)); child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		GMenuModel *menu = g_object_get_data (G_OBJECT (child), "rb-menu-model");
+
+		if (menu != NULL)
+			rb_application_set_menu_accelerators (RB_APPLICATION (g_application_get_default ()), menu, enabled);
+	}
+}
+#else
 /**
  * rb_button_bar_add_accelerators:
  * @bar: a #RBButtonBar
@@ -442,3 +522,4 @@ rb_button_bar_remove_accelerators (RBButtonBar *bar, GtkAccelGroup *group)
 	}
 	g_list_free (c);
 }
+#endif
