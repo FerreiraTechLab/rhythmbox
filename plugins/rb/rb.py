@@ -31,7 +31,29 @@ import os.path
 import os
 import time
 
-from gi.repository import RB, Gtk
+from gi.repository import RB, Gdk, Gtk
+
+if Gtk.get_major_version() >= 4:
+	PluginConfigurable = RB.PluginConfigurable
+else:
+	from gi.repository import PeasGtk
+	PluginConfigurable = PeasGtk.Configurable
+
+def load_plugin_preferences(plugin, filename):
+	if Gtk.get_major_version() >= 4:
+		basename, extension = os.path.splitext(filename)
+		filename = basename + "-gtk4" + extension
+	builder = Gtk.Builder()
+	builder.add_from_file(find_plugin_file(plugin, filename))
+	return builder
+
+def connect_entry_focus_leave(entry, callback):
+	if Gtk.get_major_version() >= 4:
+		controller = Gtk.EventControllerFocus.new()
+		controller.connect("leave", lambda controller: callback(controller.get_widget(), None))
+		entry.add_controller(controller)
+	else:
+		entry.connect("focus-out-event", callback)
 
 # rb classes
 from Loader import Loader
@@ -46,13 +68,16 @@ def try_load_icon(theme, icon, size, flags):
 		return None
 
 def append_plugin_source_path(plugin, iconpath):
-	theme = Gtk.IconTheme.get_default()
+	if Gtk.get_major_version() >= 4:
+		add_search_path = Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path
+	else:
+		add_search_path = Gtk.IconTheme.get_default().append_search_path
 
 	# get plugin data dir
 	datadir = plugin.plugin_info.get_data_dir()
 	icondir = os.path.join(datadir, iconpath)
 	if os.path.exists(icondir):
-		theme.append_search_path(icondir)
+		add_search_path(icondir)
 
 	# where was the caller loaded from?
 	fr = sys._getframe(1)
@@ -63,7 +88,7 @@ def append_plugin_source_path(plugin, iconpath):
 	plugindir = filename[:filename.rfind(os.sep)]
 	icondir = os.path.join(plugindir, iconpath)
 	if os.path.exists(icondir):
-		theme.append_search_path(icondir)
+		add_search_path(icondir)
 
 def entry_equal(a, b):
 	if (a is None and b is None):

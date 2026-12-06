@@ -42,6 +42,13 @@ static void rb_cell_renderer_rating_set_property (GObject *object,
 						  GParamSpec *pspec);
 static void rb_cell_renderer_rating_init (RBCellRendererRating *celltext);
 static void rb_cell_renderer_rating_class_init (RBCellRendererRatingClass *class);
+#if GTK_MAJOR_VERSION >= 4
+static void rb_cell_renderer_rating_get_width (GtkCellRenderer *cell, GtkWidget *widget, int *minimum, int *natural);
+static void rb_cell_renderer_rating_get_height (GtkCellRenderer *cell, GtkWidget *widget, int *minimum, int *natural);
+static void rb_cell_renderer_rating_snapshot (GtkCellRenderer *cell, GtkSnapshot *snapshot, GtkWidget *widget,
+					     const GdkRectangle *background_area, const GdkRectangle *cell_area,
+					     GtkCellRendererState flags);
+#else
 static void rb_cell_renderer_rating_get_size  (GtkCellRenderer *cell,
 					       GtkWidget *widget,
 					       const GdkRectangle *rectangle,
@@ -55,6 +62,7 @@ static void rb_cell_renderer_rating_render (GtkCellRenderer *cell,
 					    const GdkRectangle *background_area,
 					    const GdkRectangle *cell_area,
 					    GtkCellRendererState flags);
+#endif
 static gboolean rb_cell_renderer_rating_activate (GtkCellRenderer *cell,
 					          GdkEvent *event,
 					          GtkWidget *widget,
@@ -129,8 +137,14 @@ rb_cell_renderer_rating_class_init (RBCellRendererRatingClass *class)
 	object_class->get_property = rb_cell_renderer_rating_get_property;
 	object_class->set_property = rb_cell_renderer_rating_set_property;
 
+#if GTK_MAJOR_VERSION >= 4
+	cell_class->get_preferred_width = rb_cell_renderer_rating_get_width;
+	cell_class->get_preferred_height = rb_cell_renderer_rating_get_height;
+	cell_class->snapshot = rb_cell_renderer_rating_snapshot;
+#else
 	cell_class->get_size = rb_cell_renderer_rating_get_size;
 	cell_class->render   = rb_cell_renderer_rating_render;
+#endif
 	cell_class->activate = rb_cell_renderer_rating_activate;
 
 	class->priv = g_new0 (RBCellRendererRatingClassPrivate, 1);
@@ -219,6 +233,57 @@ rb_cell_renderer_rating_new (void)
 	return GTK_CELL_RENDERER (g_object_new (rb_cell_renderer_rating_get_type (), NULL, NULL));
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+rb_cell_renderer_rating_get_width (GtkCellRenderer *cell, GtkWidget *widget, int *minimum, int *natural)
+{
+	int xpad, width;
+
+	gtk_cell_renderer_get_padding (cell, &xpad, NULL);
+	width = 2 * xpad + rb_rating_get_icon_size () * RB_RATING_MAX_SCORE;
+	if (minimum)
+		*minimum = width;
+	if (natural)
+		*natural = width;
+}
+
+static void
+rb_cell_renderer_rating_get_height (GtkCellRenderer *cell, GtkWidget *widget, int *minimum, int *natural)
+{
+	int ypad, height;
+
+	gtk_cell_renderer_get_padding (cell, NULL, &ypad);
+	height = 2 * ypad + rb_rating_get_icon_size ();
+	if (minimum)
+		*minimum = height;
+	if (natural)
+		*natural = height;
+}
+
+static void
+rb_cell_renderer_rating_snapshot (GtkCellRenderer *cell, GtkSnapshot *snapshot, GtkWidget *widget,
+				  const GdkRectangle *background_area, const GdkRectangle *cell_area,
+				  GtkCellRendererState flags)
+{
+	RBCellRendererRating *renderer = RB_CELL_RENDERER_RATING (cell);
+	RBRatingPixbufs *pixbufs = RB_CELL_RENDERER_RATING_GET_CLASS (renderer)->priv->pixbufs;
+	graphene_rect_t bounds = GRAPHENE_RECT_INIT (cell_area->x, cell_area->y, cell_area->width, cell_area->height);
+	int xpad, x, y;
+	cairo_t *cr;
+
+	if (pixbufs == NULL || cell_area->width <= 0 || cell_area->height <= 0)
+		return;
+
+	gtk_cell_renderer_get_padding (cell, &xpad, NULL);
+	x = cell_area->x + xpad;
+	y = cell_area->y + (cell_area->height - rb_rating_get_icon_size ()) / 2;
+
+	cr = gtk_snapshot_append_cairo (snapshot, &bounds);
+	rb_rating_render_stars (widget, cr, pixbufs, 0, 0, x, y, renderer->priv->rating,
+				(flags & GTK_CELL_RENDERER_SELECTED) != 0);
+	cairo_destroy (cr);
+}
+#else
 /* XXX implement get_preferred_height/width/height_for_width/width_for_height */
 static void
 rb_cell_renderer_rating_get_size (GtkCellRenderer *cell,
@@ -229,12 +294,11 @@ rb_cell_renderer_rating_get_size (GtkCellRenderer *cell,
 				  gint *width,
 				  gint *height)
 {
-	gint icon_width;
+	int icon_width = rb_rating_get_icon_size ();
 	gint xpad, ypad;
 	int h;
 	RBCellRendererRating *cellrating = (RBCellRendererRating *) cell;
 
-	gtk_icon_size_lookup (GTK_ICON_SIZE_MENU, &icon_width, NULL);
 	gtk_cell_renderer_get_padding (GTK_CELL_RENDERER (cellrating), &xpad, &ypad);
 
 	h = ypad * 2 + icon_width;
@@ -292,6 +356,7 @@ rb_cell_renderer_rating_render (GtkCellRenderer  *cell,
 				draw_rect.x, draw_rect.y,
 				cellrating->priv->rating, selected);
 }
+#endif
 
 static gboolean
 rb_cell_renderer_rating_activate (GtkCellRenderer *cell,
@@ -303,24 +368,53 @@ rb_cell_renderer_rating_activate (GtkCellRenderer *cell,
 				  GtkCellRendererState flags)
 {
 	int mouse_x, mouse_y;
+	int stars_x = cell_area->x;
+	int stars_width = cell_area->width;
 	double rating;
 
 	RBCellRendererRating *cellrating = (RBCellRendererRating *) cell;
 
 	g_return_val_if_fail (RB_IS_CELL_RENDERER_RATING (cellrating), FALSE);
 
+#if GTK_MAJOR_VERSION >= 4
+	GtkNative *native = gtk_widget_get_native (widget);
+	graphene_point_t point;
+	double surface_x, surface_y, offset_x, offset_y;
+	int xpad;
+
+	if (event == NULL || gdk_event_get_event_type (event) != GDK_BUTTON_PRESS ||
+	    gdk_button_event_get_button (event) != GDK_BUTTON_PRIMARY ||
+	    native == NULL || !gdk_event_get_position (event, &surface_x, &surface_y))
+		return FALSE;
+
+	gtk_native_get_surface_transform (native, &offset_x, &offset_y);
+	point = GRAPHENE_POINT_INIT (surface_x + offset_x, surface_y + offset_y);
+	if (!gtk_widget_compute_point (GTK_WIDGET (native), widget, &point, &point))
+		return FALSE;
+	mouse_x = point.x;
+	mouse_y = point.y;
+
+	gtk_cell_renderer_get_padding (cell, &xpad, NULL);
+	stars_x += xpad;
+	stars_width = MIN (stars_width - 2 * xpad, rb_rating_get_icon_size () * RB_RATING_MAX_SCORE);
+#else
 	gdk_window_get_device_position (gtk_widget_get_window (widget),
 					gdk_event_get_device (event),
 					&mouse_x,
 					&mouse_y,
 					NULL);
+#endif
 	gtk_tree_view_convert_widget_to_bin_window_coords (GTK_TREE_VIEW (widget),
 							   mouse_x, mouse_y,
 							   &mouse_x, &mouse_y);
 
+#if GTK_MAJOR_VERSION >= 4
+	if (mouse_x < stars_x || mouse_x >= stars_x + stars_width)
+		return FALSE;
+#endif
 	rating = rb_rating_get_rating_from_widget (widget,
-						   mouse_x - cell_area->x,
-						   cell_area->width,
+						   mouse_x - stars_x,
+						   stars_width,
 						   cellrating->priv->rating);
 
 	if (rating != -1.0) {

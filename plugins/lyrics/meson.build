@@ -21,5 +21,5 @@ lyrics_plugin_descriptor = custom_target('lyrics-plugin-descriptor',
   install: true,
   install_dir: lyrics_plugin_dir)
 
-install_data('lyrics-prefs.ui',
+install_data('lyrics-prefs.ui', 'lyrics-prefs-gtk4.ui',
   install_dir: lyrics_plugin_data_dir)

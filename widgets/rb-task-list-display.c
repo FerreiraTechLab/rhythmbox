@@ -88,10 +88,14 @@ task_list_changed_cb (RBListModel *model, int position, int removed, int added, 
 	int i;
 
 	for (i = 0; i < removed; i++) {
+#if GTK_MAJOR_VERSION >= 4
+		gtk_grid_remove_row (GTK_GRID (list), position);
+#else
 		GtkWidget *w;
 
 		w = g_array_index (list->priv->widgets, GtkWidget *, position);
 		gtk_container_remove (GTK_CONTAINER (list), w);
+#endif
 		g_array_remove_index (list->priv->widgets, position);
 	}
 
@@ -104,7 +108,11 @@ task_list_changed_cb (RBListModel *model, int position, int removed, int added, 
 
 		task = RB_TASK_PROGRESS (rb_list_model_get (model, position + i));
 
+#if GTK_MAJOR_VERSION >= 4
+		b = rb_builder_load ("task-list-entry-gtk4.ui", NULL);
+#else
 		b = rb_builder_load ("task-list-entry.ui", NULL);
+#endif
 
 		entry = GTK_WIDGET (gtk_builder_get_object (b, "task-list-entry"));
 
@@ -133,9 +141,16 @@ task_list_changed_cb (RBListModel *model, int position, int removed, int added, 
 		}
 		g_signal_connect_object (widget, "clicked", G_CALLBACK (stop_clicked_cb), task, 0);
 
+#if GTK_MAJOR_VERSION >= 4
+		gtk_grid_insert_row (GTK_GRID (list), position + i);
+#else
 		gtk_grid_insert_column (GTK_GRID (list), position + i);
+#endif
 		gtk_grid_attach (GTK_GRID (list), entry, 0, position + i, 1, 1);
+#if GTK_MAJOR_VERSION < 4
 		gtk_widget_show_all (entry);
+#endif
+		g_object_unref (b);
 		g_array_insert_val (list->priv->widgets, position + i, entry);
 	}
 }

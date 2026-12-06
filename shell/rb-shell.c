@@ -58,7 +58,9 @@
 #endif
 
 #include <libpeas/peas.h>
+#if GTK_MAJOR_VERSION < 4
 #include <libpeas-gtk/peas-gtk.h>
+#endif
 
 #include <gst/gst.h>
 
@@ -123,6 +125,13 @@ static void rb_shell_get_property (GObject *object,
 				   GValue *value,
 				   GParamSpec *pspec);
 static gboolean rb_shell_get_visibility (RBShell *shell);
+#if GTK_MAJOR_VERSION >= 4
+static void rb_shell_window_realize_cb (GtkWidget *widget, RBShell *shell);
+static void rb_shell_window_size_cb (GObject *window, GParamSpec *pspec, RBShell *shell);
+static gboolean rb_shell_window_close_cb (GtkWindow *window, RBShell *shell);
+static gboolean rb_shell_key_pressed_cb (GtkEventControllerKey *controller, guint keyval, guint keycode,
+					 GdkModifierType state, RBShell *shell);
+#else
 static gboolean rb_shell_window_state_cb (GtkWidget *widget,
 					  GdkEventWindowState *event,
 					  RBShell *shell);
@@ -135,6 +144,7 @@ static gboolean rb_shell_window_delete_cb (GtkWidget *win,
 static gboolean rb_shell_key_press_event_cb (GtkWidget *win,
 					     GdkEventKey *event,
 					     RBShell *shell);
+#endif
 static void rb_shell_sync_window_state (RBShell *shell, gboolean dont_maximise);
 static void rb_shell_sync_paned (RBShell *shell);
 static void rb_shell_select_page (RBShell *shell, RBDisplayPage *display_page);
@@ -179,9 +189,13 @@ static void display_page_tree_drag_received_cb (RBDisplayPageTree *display_page_
 						RBDisplayPageDrop *data,
 						RBShell *shell);
 
+#if GTK_MAJOR_VERSION >= 4
+static void paned_position_changed_cb (GObject *object, GParamSpec *pspec, RBShell *shell);
+#else
 static void paned_size_allocate_cb (GtkWidget *widget,
 				    GtkAllocation *allocation,
 				    RBShell *shell);
+#endif
 
 static void jump_to_playing_action_cb (GSimpleAction *, GVariant *, gpointer);
 static void add_music_action_cb (GAction *action, GVariant *parameter, RBShell *shell);
@@ -238,7 +252,9 @@ struct _RBShellPrivate
 	GtkWidget *window;
 	gboolean iconified;
 
+#if GTK_MAJOR_VERSION < 4
 	GtkAccelGroup *accel_group;
+#endif
 
 	GtkWidget *main_vbox;
 	GtkWidget *paned;
@@ -314,8 +330,10 @@ rb_shell_create_mount_op_cb (RhythmDB *db, RBShell *shell)
 {
 	/* we don't want the operation to be modal, so we don't associate it with the window. */
 	GMountOperation *op = gtk_mount_operation_new (NULL);
+#if GTK_MAJOR_VERSION < 4
 	gtk_mount_operation_set_screen (GTK_MOUNT_OPERATION (op),
 					gtk_window_get_screen (GTK_WINDOW (shell->priv->window)));
+#endif
 	return op;
 }
 
@@ -500,6 +518,40 @@ construct_db (RBShell *shell)
 }
 
 static void
+shell_pack_paned (GtkPaned *paned, GtkWidget *child, gboolean start, gboolean resize, gboolean shrink)
+{
+#if GTK_MAJOR_VERSION >= 4
+	if (start) {
+		gtk_paned_set_start_child (paned, child);
+		gtk_paned_set_resize_start_child (paned, resize);
+		gtk_paned_set_shrink_start_child (paned, shrink);
+	} else {
+		gtk_paned_set_end_child (paned, child);
+		gtk_paned_set_resize_end_child (paned, resize);
+		gtk_paned_set_shrink_end_child (paned, shrink);
+	}
+#else
+	if (start)
+		gtk_paned_pack1 (paned, child, resize, shrink);
+	else
+		gtk_paned_pack2 (paned, child, resize, shrink);
+#endif
+}
+
+static void
+shell_pack_box (GtkBox *box, GtkWidget *child, gboolean expand, gboolean fill)
+{
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (child, expand);
+	if (expand)
+		gtk_widget_set_valign (child, fill ? GTK_ALIGN_FILL : GTK_ALIGN_CENTER);
+	gtk_box_append (box, child);
+#else
+	gtk_box_pack_start (box, child, expand, fill, 0);
+#endif
+}
+
+static void
 construct_widgets (RBShell *shell)
 {
 	GtkWindow *win;
@@ -513,6 +565,18 @@ construct_widgets (RBShell *shell)
 
 	shell->priv->window = GTK_WIDGET (win);
 	shell->priv->iconified = FALSE;
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkEventController *keys = gtk_event_controller_key_new ();
+
+		g_signal_connect_object (win, "realize", G_CALLBACK (rb_shell_window_realize_cb), shell, 0);
+		g_signal_connect_object (win, "notify::default-width", G_CALLBACK (rb_shell_window_size_cb), shell, 0);
+		g_signal_connect_object (win, "notify::default-height", G_CALLBACK (rb_shell_window_size_cb), shell, 0);
+		g_signal_connect_object (win, "close-request", G_CALLBACK (rb_shell_window_close_cb), shell, G_CONNECT_AFTER);
+		g_signal_connect_object (keys, "key-pressed", G_CALLBACK (rb_shell_key_pressed_cb), shell, 0);
+		gtk_widget_add_controller (GTK_WIDGET (win), keys);
+	}
+#else
 	g_signal_connect_object (G_OBJECT (win), "window-state-event",
 				 G_CALLBACK (rb_shell_window_state_cb),
 				 shell, 0);
@@ -529,6 +593,7 @@ construct_widgets (RBShell *shell)
 	gtk_widget_add_events (GTK_WIDGET (win), GDK_KEY_PRESS_MASK);
 	g_signal_connect_object (G_OBJECT(win), "key_press_event",
 				 G_CALLBACK (rb_shell_key_press_event_cb), shell, 0);
+#endif
 
 	rb_debug ("shell: initializing shell services");
 
@@ -542,8 +607,10 @@ construct_widgets (RBShell *shell)
 
 	shell->priv->podcast_manager = rb_podcast_manager_new (shell);
 	shell->priv->track_transfer_queue = rb_track_transfer_queue_new (shell);
+#if GTK_MAJOR_VERSION < 4
 	shell->priv->accel_group = gtk_accel_group_new ();
 	gtk_window_add_accel_group (win, shell->priv->accel_group);
+#endif
 
 	shell->priv->player_shell = rb_shell_player_new (shell->priv->db);
 	g_signal_connect_object (shell->priv->player_shell,
@@ -569,7 +636,9 @@ construct_widgets (RBShell *shell)
 	shell->priv->clipboard_shell = rb_shell_clipboard_new (shell->priv->db);
 
 	shell->priv->display_page_tree = rb_display_page_tree_new (shell);
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (GTK_WIDGET (shell->priv->display_page_tree));
+#endif
 	g_signal_connect_object (shell->priv->display_page_tree, "drop-received",
 				 G_CALLBACK (display_page_tree_drag_received_cb), shell, 0);
 	g_object_get (shell->priv->display_page_tree, "model", &shell->priv->display_page_model, NULL);
@@ -588,18 +657,22 @@ construct_widgets (RBShell *shell)
 	gtk_widget_show (shell->priv->notebook);
 	gtk_notebook_set_show_tabs (GTK_NOTEBOOK (shell->priv->notebook), FALSE);
 	gtk_notebook_set_show_border (GTK_NOTEBOOK (shell->priv->notebook), FALSE);
+#if GTK_MAJOR_VERSION < 4
 	g_signal_connect_object (shell->priv->display_page_tree,
 				 "size-allocate",
 				 G_CALLBACK (paned_size_allocate_cb),
 				 shell, 0);
+#endif
 
 	shell->priv->queue_source = RB_PLAYLIST_SOURCE (rb_play_queue_source_new (shell));
 	g_object_set (shell->priv->player_shell, "queue-source", shell->priv->queue_source, NULL);
 	g_object_set (shell->priv->clipboard_shell, "queue-source", shell->priv->queue_source, NULL);
 	rb_shell_append_display_page (shell, RB_DISPLAY_PAGE (shell->priv->queue_source), RB_DISPLAY_PAGE_GROUP_LIBRARY);
 	g_object_get (shell->priv->queue_source, "sidebar", &shell->priv->queue_sidebar, NULL);
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (shell->priv->queue_sidebar);
 	gtk_widget_set_no_show_all (shell->priv->queue_sidebar, TRUE);
+#endif
 
 	/* places for plugins to put UI */
 	shell->priv->top_container = GTK_BOX (gtk_box_new (GTK_ORIENTATION_VERTICAL, 0));
@@ -614,67 +687,81 @@ construct_widgets (RBShell *shell)
 	gtk_style_context_add_class (context, "sidebar-paned");
 	shell->priv->right_paned = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
 	gtk_widget_show (shell->priv->right_paned);
+#if GTK_MAJOR_VERSION >= 4
+	g_signal_connect_object (shell->priv->right_paned, "notify::position", G_CALLBACK (paned_position_changed_cb), shell, 0);
+#else
 	g_signal_connect_object (G_OBJECT (shell->priv->right_paned),
 				 "size-allocate",
 				 G_CALLBACK (paned_size_allocate_cb),
 				 shell, 0);
+#endif
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_set_no_show_all (shell->priv->right_paned, TRUE);
+#endif
 	{
 		GtkWidget *vbox2 = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
 
 		shell->priv->queue_paned = gtk_paned_new (GTK_ORIENTATION_VERTICAL);
-		gtk_paned_pack1 (GTK_PANED (shell->priv->queue_paned),
-				 GTK_WIDGET (shell->priv->display_page_tree),
-				 FALSE, TRUE);
-		gtk_paned_pack2 (GTK_PANED (shell->priv->queue_paned),
-				 shell->priv->queue_sidebar,
-				 TRUE, TRUE);
+		shell_pack_paned (GTK_PANED (shell->priv->queue_paned),
+				  GTK_WIDGET (shell->priv->display_page_tree),
+				  TRUE, FALSE, TRUE);
+		shell_pack_paned (GTK_PANED (shell->priv->queue_paned),
+				  shell->priv->queue_sidebar,
+				  FALSE, TRUE, TRUE);
 		gtk_widget_show (shell->priv->queue_paned);
 
-		gtk_box_pack_start (GTK_BOX (vbox2),
+		shell_pack_box (GTK_BOX (vbox2),
 				    shell->priv->notebook,
-				    TRUE, TRUE, 0);
-		gtk_box_pack_start (GTK_BOX (vbox2),
+				    TRUE, TRUE);
+		shell_pack_box (GTK_BOX (vbox2),
 				    GTK_WIDGET (shell->priv->bottom_container),
-				    FALSE, FALSE, 0);
-		gtk_box_pack_start (GTK_BOX (vbox2),
+				    FALSE, FALSE);
+		shell_pack_box (GTK_BOX (vbox2),
 				    GTK_WIDGET (shell->priv->task_list_display),
-				    FALSE, FALSE, 0);
+				    FALSE, FALSE);
 
-		gtk_paned_pack1 (GTK_PANED (shell->priv->right_paned),
-				 vbox2, TRUE, TRUE);
-		gtk_paned_pack2 (GTK_PANED (shell->priv->right_paned),
-				 GTK_WIDGET (shell->priv->right_sidebar_container),
-				 FALSE, FALSE);
+		shell_pack_paned (GTK_PANED (shell->priv->right_paned), vbox2, TRUE, TRUE, TRUE);
+		shell_pack_paned (GTK_PANED (shell->priv->right_paned),
+				  GTK_WIDGET (shell->priv->right_sidebar_container),
+				  FALSE, FALSE, FALSE);
 		gtk_widget_hide (GTK_WIDGET(shell->priv->right_sidebar_container));
 
-		gtk_box_pack_start (shell->priv->sidebar_container,
+		shell_pack_box (shell->priv->sidebar_container,
 				    shell->priv->queue_paned,
-				    TRUE, TRUE, 0);
+				    TRUE, TRUE);
 		gtk_widget_show (GTK_WIDGET (shell->priv->sidebar_container));
-		gtk_paned_pack1 (GTK_PANED (shell->priv->paned),
-				 GTK_WIDGET (shell->priv->sidebar_container),
-				 FALSE, TRUE);
-		gtk_paned_pack2 (GTK_PANED (shell->priv->paned),
-				 shell->priv->right_paned,
-				 TRUE, TRUE);
+		shell_pack_paned (GTK_PANED (shell->priv->paned),
+				  GTK_WIDGET (shell->priv->sidebar_container),
+				  TRUE, FALSE, TRUE);
+		shell_pack_paned (GTK_PANED (shell->priv->paned),
+				  shell->priv->right_paned,
+				  FALSE, TRUE, TRUE);
 		gtk_widget_show (vbox2);
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	g_signal_connect_object (shell->priv->queue_paned, "notify::position", G_CALLBACK (paned_position_changed_cb), shell, 0);
+#else
 	g_signal_connect_object (G_OBJECT (shell->priv->queue_paned),
 				 "size-allocate",
 				 G_CALLBACK (paned_size_allocate_cb),
 				 shell, 0);
+#endif
 	gtk_widget_show (shell->priv->paned);
 
 	shell->priv->main_vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
 
-	gtk_box_pack_start (GTK_BOX (shell->priv->main_vbox), GTK_WIDGET (shell->priv->top_container), FALSE, TRUE, 0);
+	shell_pack_box (GTK_BOX (shell->priv->main_vbox), GTK_WIDGET (shell->priv->top_container), FALSE, TRUE);
 	gtk_widget_show (GTK_WIDGET (shell->priv->top_container));
-	gtk_box_pack_start (GTK_BOX (shell->priv->main_vbox), shell->priv->paned, TRUE, TRUE, 0);
+	shell_pack_box (GTK_BOX (shell->priv->main_vbox), shell->priv->paned, TRUE, TRUE);
 	gtk_widget_show (shell->priv->main_vbox);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_set_child (win, shell->priv->main_vbox);
+	g_signal_connect_object (shell->priv->paned, "notify::position", G_CALLBACK (paned_position_changed_cb), shell, 0);
+#else
 	gtk_container_add (GTK_CONTAINER (win), shell->priv->main_vbox);
+#endif
 
 	rb_profile_end ("constructing widgets");
 }
@@ -713,21 +800,36 @@ construct_sources (RBShell *shell)
 	rb_profile_end ("constructing sources");
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+open_shell_menu (GtkWidget *widget, GVariant *args, gpointer data)
+{
+	gtk_menu_button_popup (GTK_MENU_BUTTON (widget));
+	return TRUE;
+}
+#endif
+
 static void
 construct_load_ui (RBShell *shell)
 {
 	GApplication *app = g_application_get_default ();
 	GtkWidget *toolbar;
 	GtkBuilder *builder;
+#if GTK_MAJOR_VERSION < 4
 	GtkToolItem *tool_item;
-	GtkWidget *menu_button;
 	GtkWidget *image;
+#endif
+	GtkWidget *menu_button;
 	GMenuModel *model;
 
 	rb_debug ("shell: loading ui");
 	rb_profile_start ("loading ui");
 
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load ("main-toolbar-gtk4.ui", NULL);
+#else
 	builder = rb_builder_load ("main-toolbar.ui", NULL);
+#endif
 	toolbar = GTK_WIDGET (gtk_builder_get_object (builder, "main-toolbar"));
 
 	shell->priv->play_button = GTK_WIDGET (gtk_builder_get_object (builder, "play-button"));
@@ -738,6 +840,31 @@ construct_load_ui (RBShell *shell)
 	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (gtk_builder_get_object (builder, "repeat-button")),
 						g_variant_new_boolean (TRUE));
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_insert_child_after (GTK_BOX (shell->priv->main_vbox), toolbar, GTK_WIDGET (shell->priv->top_container));
+	g_object_unref (builder);
+
+	gtk_widget_set_hexpand (GTK_WIDGET (shell->priv->header), TRUE);
+	gtk_box_append (GTK_BOX (toolbar), GTK_WIDGET (shell->priv->header));
+	menu_button = gtk_menu_button_new ();
+	model = rb_application_get_shared_menu (RB_APPLICATION (app), "app-menu");
+	gtk_menu_button_set_menu_model (GTK_MENU_BUTTON (menu_button), model);
+	gtk_menu_button_set_icon_name (GTK_MENU_BUTTON (menu_button), "open-menu-symbolic");
+	gtk_widget_set_valign (menu_button, GTK_ALIGN_CENTER);
+	gtk_box_append (GTK_BOX (toolbar), menu_button);
+	shell->priv->menu_button = menu_button;
+	rb_application_set_menu_accelerators (shell->priv->application, model, TRUE);
+
+	{
+		GtkShortcutController *controller = GTK_SHORTCUT_CONTROLLER (gtk_shortcut_controller_new ());
+		GtkShortcut *shortcut = gtk_shortcut_new (gtk_keyval_trigger_new (GDK_KEY_F10, 0),
+							 gtk_callback_action_new (open_shell_menu, NULL, NULL));
+
+		gtk_shortcut_controller_set_scope (controller, GTK_SHORTCUT_SCOPE_GLOBAL);
+		gtk_shortcut_controller_add_shortcut (controller, shortcut);
+		gtk_widget_add_controller (menu_button, GTK_EVENT_CONTROLLER (controller));
+	}
+#else
 	gtk_style_context_add_class (gtk_widget_get_style_context (toolbar),
 				     GTK_STYLE_CLASS_PRIMARY_TOOLBAR);
 	gtk_box_pack_start (GTK_BOX (shell->priv->main_vbox), toolbar, FALSE, FALSE, 0);
@@ -774,6 +901,7 @@ construct_load_ui (RBShell *shell)
 	gtk_container_add (GTK_CONTAINER (shell->priv->menu_button), menu_button);
 	gtk_widget_show_all (shell->priv->menu_button);
 	gtk_toolbar_insert (GTK_TOOLBAR (toolbar), GTK_TOOL_ITEM (shell->priv->menu_button), -1);
+#endif
 
 	rb_application_add_accelerator (RB_APPLICATION (app), "<Primary>q", "app.quit", NULL);
 
@@ -810,7 +938,9 @@ construct_plugins (RBShell *shell)
 		return;
 	}
 
+#if GTK_MAJOR_VERSION < 4
 	g_type_ensure (PEAS_GTK_TYPE_PLUGIN_MANAGER);
+#endif
 
 	rb_profile_start ("loading plugins");
 	shell->priv->plugin_settings = g_settings_new ("org.gnome.rhythmbox.plugins");
@@ -846,10 +976,12 @@ construct_plugins (RBShell *shell)
 		g_clear_error (&error);
 	}
 
+#if GTK_MAJOR_VERSION < 4
 	if (g_irepository_require (g_irepository_get_default (), "PeasGtk", "1.0", 0, &error) == FALSE) {
 		g_warning ("Could not load PeasGtk typelib: %s", error->message);
 		g_clear_error (&error);
 	}
+#endif
 
 	plugindir = g_build_filename (rb_user_data_dir (), "plugins", NULL);
 	rb_debug ("plugin search path: %s", plugindir);
@@ -1081,6 +1213,7 @@ rb_shell_class_init (RBShellClass *klass)
 							      "RhythmDB object",
 							      RHYTHMDB_TYPE,
 							      G_PARAM_READABLE));
+#if GTK_MAJOR_VERSION < 4
 	/**
 	 * RBShell:accel-group:
 	 *
@@ -1093,6 +1226,8 @@ rb_shell_class_init (RBShellClass *klass)
 							      "GtkAccelGroup object",
 							      GTK_TYPE_ACCEL_GROUP,
 							      G_PARAM_READABLE));
+#endif
+
 	/**
 	 * RBShell:clipboard:
 	 *
@@ -1453,9 +1588,11 @@ rb_shell_get_property (GObject *object,
 	case PROP_DB:
 		g_value_set_object (value, shell->priv->db);
 		break;
+#if GTK_MAJOR_VERSION < 4
 	case PROP_ACCEL_GROUP:
 		g_value_set_object (value, shell->priv->accel_group);
 		break;
+#endif
 	case PROP_CLIPBOARD:
 		g_value_set_object (value, shell->priv->clipboard_shell);
 		break;
@@ -1477,14 +1614,18 @@ rb_shell_get_property (GObject *object,
 	case PROP_PREFS:
 		/* create the preferences window the first time we need it */
 		if (shell->priv->prefs == NULL) {
+#if GTK_MAJOR_VERSION < 4
 			GtkWidget *content;
+#endif
 
 			shell->priv->prefs = rb_shell_preferences_new (shell->priv->sources);
 
 			gtk_window_set_transient_for (GTK_WINDOW (shell->priv->prefs),
 						      GTK_WINDOW (shell->priv->window));
+#if GTK_MAJOR_VERSION < 4
 			content = gtk_dialog_get_content_area (GTK_DIALOG (shell->priv->prefs));
 			gtk_widget_show_all (content);
+#endif
 		}
 		g_value_set_object (value, shell->priv->prefs);
 		break;
@@ -1605,7 +1746,11 @@ rb_shell_finalize (GObject *object)
 
 	if (shell->priv->prefs != NULL) {
 		rb_debug ("destroying prefs");
+#if GTK_MAJOR_VERSION >= 4
+		gtk_window_destroy (GTK_WINDOW (shell->priv->prefs));
+#else
 		gtk_widget_destroy (shell->priv->prefs);
+#endif
 	}
 
 	g_free (shell->priv->rhythmdb_file);
@@ -1613,7 +1758,11 @@ rb_shell_finalize (GObject *object)
 	g_free (shell->priv->playlists_file);
 
 	rb_debug ("destroying window");
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (shell->priv->window));
+#else
 	gtk_widget_destroy (shell->priv->window);
+#endif
 
 	g_list_free (shell->priv->sources);
 	shell->priv->sources = NULL;
@@ -1653,7 +1802,11 @@ rb_shell_constructed (GObject *object)
 	};
 
 	/* need this? */
+#if GTK_MAJOR_VERSION >= 4
+	gtk_init ();
+#else
 	gtk_init (NULL, NULL);
+#endif
 
 	RB_CHAIN_GOBJECT_METHOD (rb_shell_parent_class, constructed, object);
 
@@ -1748,7 +1901,11 @@ rb_shell_constructed (GObject *object)
 	/* set initial visibility */
 	rb_shell_set_visibility (shell, TRUE, TRUE);
 
+#if GTK_MAJOR_VERSION >= 4
+	gdk_display_notify_startup_complete (gtk_widget_get_display (shell->priv->window), NULL);
+#else
 	gdk_notify_startup_complete ();
+#endif
 
 	view = rb_source_get_entry_view (RB_SOURCE (shell->priv->library_source));
 	if (view != NULL) {
@@ -1758,6 +1915,34 @@ rb_shell_constructed (GObject *object)
 	rb_profile_end ("constructing shell");
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+rb_shell_toplevel_state_cb (GdkToplevel *toplevel, GParamSpec *pspec, RBShell *shell)
+{
+	GdkToplevelState state = gdk_toplevel_get_state (toplevel);
+	gboolean iconified = (state & GDK_TOPLEVEL_STATE_MINIMIZED) != 0;
+	gboolean maximised = (state & GDK_TOPLEVEL_STATE_MAXIMIZED) != 0;
+
+	if (iconified != shell->priv->iconified) {
+		shell->priv->iconified = iconified;
+		g_signal_emit (shell, rb_shell_signals[VISIBILITY_CHANGED], 0, rb_shell_get_visibility (shell));
+	}
+	if (gtk_widget_get_visible (shell->priv->window) &&
+	    maximised != g_settings_get_boolean (shell->priv->settings, "maximized")) {
+		g_settings_set_boolean (shell->priv->settings, "maximized", maximised);
+		rb_shell_sync_paned (shell);
+	}
+}
+
+static void
+rb_shell_window_realize_cb (GtkWidget *widget, RBShell *shell)
+{
+	GdkSurface *surface = gtk_native_get_surface (GTK_NATIVE (widget));
+
+	if (GDK_IS_TOPLEVEL (surface))
+		g_signal_connect_object (surface, "notify::state", G_CALLBACK (rb_shell_toplevel_state_cb), shell, 0);
+}
+#else
 static gboolean
 rb_shell_window_state_cb (GtkWidget *widget,
 			  GdkEventWindowState *event,
@@ -1788,6 +1973,8 @@ rb_shell_window_state_cb (GtkWidget *widget,
 	return FALSE;
 }
 
+#endif
+
 static gboolean
 rb_shell_visibility_changing (RBShell *shell, gboolean initial, gboolean visible)
 {
@@ -1797,6 +1984,9 @@ rb_shell_visibility_changing (RBShell *shell, gboolean initial, gboolean visible
 static gboolean
 rb_shell_get_visibility (RBShell *shell)
 {
+#if GTK_MAJOR_VERSION >= 4
+	return gtk_widget_get_mapped (shell->priv->window) && !shell->priv->iconified;
+#else
 	GdkWindowState state;
 
 	if (!gtk_widget_get_realized (shell->priv->window))
@@ -1809,6 +1999,7 @@ rb_shell_get_visibility (RBShell *shell)
 		return FALSE;
 
 	return TRUE;
+#endif
 }
 
 static void
@@ -1832,6 +2023,10 @@ rb_shell_set_visibility (RBShell *shell,
 		rb_debug ("showing main window");
 		rb_shell_sync_window_state (shell, FALSE);
 
+#if GTK_MAJOR_VERSION >= 4
+		gtk_window_unminimize (GTK_WINDOW (shell->priv->window));
+		rb_shell_present (shell, GDK_CURRENT_TIME, NULL);
+#else
 		gtk_widget_show (GTK_WIDGET (shell->priv->window));
 		gtk_window_deiconify (GTK_WINDOW (shell->priv->window));
 
@@ -1839,12 +2034,17 @@ rb_shell_set_visibility (RBShell *shell,
 			rb_shell_present (shell, gtk_get_current_event_time (), NULL);
 		else
 			gtk_widget_show_all (GTK_WIDGET (shell->priv->window));
+#endif
 
 		g_signal_emit (shell, rb_shell_signals[VISIBILITY_CHANGED], 0, visible);
 	} else {
 		rb_debug ("hiding main window");
 		shell->priv->iconified = TRUE;
+#if GTK_MAJOR_VERSION >= 4
+		gtk_window_minimize (GTK_WINDOW (shell->priv->window));
+#else
 		gtk_window_iconify (GTK_WINDOW (shell->priv->window));
+#endif
 
 		g_signal_emit (shell, rb_shell_signals[VISIBILITY_CHANGED], 0, FALSE);
 	}
@@ -1857,11 +2057,17 @@ sync_window_settings (GSettings *settings, RBShell *shell)
 {
 	int width, height;
 	int oldwidth, oldheight;
+#if GTK_MAJOR_VERSION < 4
 	int oldx, oldy;
 	int x, y;
+#endif
 	int pos;
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_get_default_size (GTK_WINDOW (shell->priv->window), &width, &height);
+#else
 	gtk_window_get_size (GTK_WINDOW (shell->priv->window), &width, &height);
+#endif
 
 	g_settings_get (shell->priv->settings, "size", "(ii)", &oldwidth, &oldheight);
 	if ((width != oldwidth) || (height != oldheight)) {
@@ -1869,12 +2075,14 @@ sync_window_settings (GSettings *settings, RBShell *shell)
 		g_settings_set (shell->priv->settings, "size", "(ii)", width, height);
 	}
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_window_get_position (GTK_WINDOW(shell->priv->window), &x, &y);
 	g_settings_get (shell->priv->settings, "position", "(ii)", &oldx, &oldy);
 	if ((x != oldx) || (y != oldy)) {
 		rb_debug ("storing window position of %d:%d", x, y);
 		g_settings_set (shell->priv->settings, "position", "(ii)", x, y);
 	}
+#endif
 
 	pos = gtk_paned_get_position (GTK_PANED (shell->priv->paned));
 	rb_debug ("paned position %d", pos);
@@ -1898,6 +2106,42 @@ sync_window_settings (GSettings *settings, RBShell *shell)
 	}
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+rb_shell_window_size_cb (GObject *window, GParamSpec *pspec, RBShell *shell)
+{
+	if (gtk_widget_get_mapped (GTK_WIDGET (window)) &&
+	    !gtk_window_is_maximized (GTK_WINDOW (window)) && !shell->priv->iconified)
+		rb_settings_delayed_sync (shell->priv->settings, (RBDelayedSyncFunc) sync_window_settings,
+					  g_object_ref (shell), g_object_unref);
+}
+
+static gboolean
+rb_shell_window_close_cb (GtkWindow *window, RBShell *shell)
+{
+	rb_shell_quit (shell, NULL);
+	return TRUE;
+}
+
+static gboolean
+rb_shell_key_pressed_cb (GtkEventControllerKey *controller, guint keyval, guint keycode,
+			 GdkModifierType state, RBShell *shell)
+{
+#ifdef HAVE_MMKEYS
+	switch (keyval) {
+	case XF86XK_Back:
+		rb_shell_player_do_previous (shell->priv->player_shell, NULL);
+		return TRUE;
+	case XF86XK_Forward:
+		rb_shell_player_do_next (shell->priv->player_shell, NULL);
+		return TRUE;
+	default:
+		break;
+	}
+#endif
+	return rb_application_activate_key (shell->priv->application, keyval, state);
+}
+#else
 static gboolean
 rb_shell_window_configure_cb (GtkWidget *win,
 			      GdkEventConfigure *event,
@@ -1964,13 +2208,17 @@ rb_shell_key_press_event_cb (GtkWidget *win,
 	return TRUE;
 }
 
+#endif
+
 static void
 rb_shell_sync_window_state (RBShell *shell,
 			    gboolean dont_maximise)
 {
-	GdkGeometry hints;
 	int width, height;
+#if GTK_MAJOR_VERSION < 4
+	GdkGeometry hints;
 	int x, y;
+#endif
 
 	rb_profile_start ("syncing window state");
 
@@ -1984,6 +2232,7 @@ rb_shell_sync_window_state (RBShell *shell,
 	g_settings_get (shell->priv->settings, "size", "(ii)", &width, &height);
 
 	gtk_window_set_default_size (GTK_WINDOW (shell->priv->window), width, height);
+#if GTK_MAJOR_VERSION < 4
 	gtk_window_resize (GTK_WINDOW (shell->priv->window), width, height);
 	gtk_window_set_geometry_hints (GTK_WINDOW (shell->priv->window),
 					NULL,
@@ -1992,6 +2241,7 @@ rb_shell_sync_window_state (RBShell *shell,
 
 	g_settings_get (shell->priv->settings, "position", "(ii)", &x, &y);
 	gtk_window_move (GTK_WINDOW (shell->priv->window), x, y);
+#endif
 	rb_profile_end ("syncing window state");
 }
 
@@ -2291,7 +2541,11 @@ rb_shell_playing_changed_cb (RBShellPlayer *player, gboolean playing, RBShell *s
 	const char *icon_name;
 	GtkWidget *image;
 
+#if GTK_MAJOR_VERSION >= 4
+	image = gtk_button_get_child (GTK_BUTTON (shell->priv->play_button));
+#else
 	image = gtk_button_get_image (GTK_BUTTON (shell->priv->play_button));
+#endif
 	if (playing) {
 		if (rb_source_can_pause (rb_shell_player_get_playing_source (shell->priv->player_shell))) {
 			icon_name = "media-playback-pause-symbolic";
@@ -2446,6 +2700,7 @@ rb_shell_toggle_visibility (RBShell *shell)
 	rb_shell_set_visibility (shell, FALSE, !visible);
 }
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean
 quit_timeout (gpointer dummy)
 {
@@ -2453,6 +2708,8 @@ quit_timeout (gpointer dummy)
 	gtk_main_quit ();
 	return FALSE;
 }
+
+#endif
 
 /**
  * rb_shell_quit:
@@ -2505,9 +2762,12 @@ rb_shell_quit (RBShell *shell,
 	rb_display_page_deselected (shell->priv->selected_page);
 
 	rb_settings_delayed_sync (shell->priv->settings, NULL, NULL, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	g_application_quit (G_APPLICATION (shell->priv->application));
+#else
 	gtk_widget_destroy (GTK_WIDGET (shell->priv->window));
-
 	g_timeout_add_seconds (10, quit_timeout, NULL);
+#endif
 	return TRUE;
 }
 
@@ -2557,6 +2817,15 @@ rb_shell_sync_paned (RBShell *shell)
 				g_settings_get_int (shell->priv->settings, "display-page-tree-height"));
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+paned_position_changed_cb (GObject *object, GParamSpec *pspec, RBShell *shell)
+{
+	if (gtk_widget_get_mapped (shell->priv->window))
+		rb_settings_delayed_sync (shell->priv->settings, (RBDelayedSyncFunc) sync_window_settings,
+					  g_object_ref (shell), g_object_unref);
+}
+#else
 static void
 paned_size_allocate_cb (GtkWidget *widget,
 			GtkAllocation *allocation,
@@ -2567,6 +2836,8 @@ paned_size_allocate_cb (GtkWidget *widget,
 				  g_object_ref (shell),
 				  g_object_unref);
 }
+
+#endif
 
 static void
 display_page_tree_drag_received_cb (RBDisplayPageTree *display_page_tree,
@@ -3016,7 +3287,9 @@ rb_shell_present (RBShell *shell,
 	rb_debug ("presenting with timestamp %u", timestamp);
 	gtk_widget_show (GTK_WIDGET (shell->priv->window));
 	gtk_window_present_with_time (GTK_WINDOW (shell->priv->window), timestamp);
+#if GTK_MAJOR_VERSION < 4
 	gtk_window_set_skip_taskbar_hint (GTK_WINDOW (shell->priv->window), FALSE);
+#endif
 
 	rb_profile_end ("presenting shell");
 
@@ -3231,7 +3504,7 @@ rb_shell_add_widget (RBShell *shell, GtkWidget *widget, RBShellUILocation locati
 		box = rb_shell_get_box_for_ui_location (shell, location);
 		g_return_if_fail (box != NULL);
 
-		gtk_box_pack_start (box, widget, expand, fill, 0);
+		shell_pack_box (box, widget, expand, fill);
 		break;
 	}
 }
@@ -3258,7 +3531,11 @@ rb_shell_remove_widget (RBShell *shell, GtkWidget *widget, RBShellUILocation loc
 		box = rb_shell_get_box_for_ui_location (shell, location);
 		g_return_if_fail (box != NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+		gtk_box_remove (box, widget);
+#else
 		gtk_container_remove (GTK_CONTAINER (box), widget);
+#endif
 		break;
 	}
 }

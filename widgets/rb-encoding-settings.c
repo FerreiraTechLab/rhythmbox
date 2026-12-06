@@ -135,8 +135,12 @@ update_property_editor_for_preset (RBEncodingSettings *settings, const char *med
 		g_signal_handler_disconnect (settings->priv->encoder_property_editor,
 					     settings->priv->profile_changed_id);
 
+#if GTK_MAJOR_VERSION >= 4
+		gtk_grid_remove (GTK_GRID (settings->priv->encoder_property_holder), settings->priv->encoder_property_editor);
+#else
 		gtk_container_remove (GTK_CONTAINER (settings->priv->encoder_property_holder),
 				      settings->priv->encoder_property_editor);
+#endif
 		settings->priv->profile_changed_id = 0;
 		settings->priv->encoder_property_editor = NULL;
 		g_free (settings->priv->preset_name);
@@ -177,7 +181,9 @@ update_property_editor_for_preset (RBEncodingSettings *settings, const char *med
 			gtk_grid_attach (GTK_GRID (settings->priv->encoder_property_holder),
 					 settings->priv->encoder_property_editor,
 					 0, 0, 1, 1);
+#if GTK_MAJOR_VERSION < 4
 			gtk_widget_show_all (settings->priv->encoder_property_editor);
+#endif
 
 			settings->priv->preset_name = g_strdup (preset);
 		}
@@ -515,9 +521,15 @@ impl_constructed (GObject *object)
 				 G_CALLBACK (encoding_settings_changed_cb),
 				 settings, 0);
 
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load ("encoding-settings-gtk4.ui", NULL);
+	grid = GTK_WIDGET (gtk_builder_get_object (builder, "encoding-settings-grid"));
+	gtk_box_append (GTK_BOX (settings), grid);
+#else
 	builder = rb_builder_load ("encoding-settings.ui", NULL);
 	grid = GTK_WIDGET (gtk_builder_get_object (builder, "encoding-settings-grid"));
 	gtk_container_add (GTK_CONTAINER (settings), grid);
+#endif
 
 	settings->priv->profile_model = GTK_TREE_MODEL (gtk_tree_store_new (3, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_POINTER));
 	for (p = gst_encoding_target_get_profiles (settings->priv->target); p != NULL; p = p->next) {
@@ -564,7 +576,11 @@ impl_constructed (GObject *object)
 			  settings);
 
 	settings->priv->install_plugins_button = GTK_WIDGET (gtk_builder_get_object (builder, "install_plugins_button"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_hide (settings->priv->install_plugins_button);
+#else
 	gtk_widget_set_no_show_all (settings->priv->install_plugins_button, TRUE);
+#endif
 	g_signal_connect (G_OBJECT (settings->priv->install_plugins_button),
 			  "clicked",
 			  G_CALLBACK (install_plugins_cb),
@@ -573,7 +589,11 @@ impl_constructed (GObject *object)
 	settings->priv->encoder_property_holder = GTK_WIDGET (gtk_builder_get_object (builder, "encoder_property_holder"));
 
 	settings->priv->lossless_check = GTK_WIDGET (gtk_builder_get_object (builder, "transcode_lossless_check"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_hide (settings->priv->lossless_check);
+#else
 	gtk_widget_set_no_show_all (settings->priv->lossless_check, TRUE);
+#endif
 	if (settings->priv->show_lossless) {
 		gtk_widget_show (settings->priv->lossless_check);
 		g_settings_bind (settings->priv->gsettings,

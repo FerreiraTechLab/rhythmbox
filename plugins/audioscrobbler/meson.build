@@ -35,7 +35,7 @@ install_data(
   install_dir: audioscrobbler_plugin_data_dir + '/icons/hicolor/scalable/places')
 
 install_data(
-  'audioscrobbler-preferences.ui',
+  'audioscrobbler-preferences.ui', 'audioscrobbler-preferences-gtk4.ui',
   'audioscrobbler-profile.ui',
   install_dir: audioscrobbler_plugin_data_dir)
 

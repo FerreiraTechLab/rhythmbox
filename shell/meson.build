@@ -28,6 +28,7 @@ shell_headers = files(
   'rb-shell-player.h',
   'rb-shell-preferences.h',
   'rb-playlist-manager.h',
+  'rb-plugin-configurable.h',
   'rb-removable-media-manager.h',
   'rb-history.h',
   'rb-play-order.h',
@@ -56,6 +57,7 @@ shell_sources = files(
   'rb-play-order-random-equal-weights.c',
   'rb-play-order-shuffle.c',
   'rb-playlist-manager.c',
+  'rb-plugin-configurable.c',
   'rb-removable-media-manager.c',
   'rb-shell.c',
   'rb-shell-clipboard.c',
@@ -117,6 +119,7 @@ rhythmbox_core_dep = declare_dependency(
   include_directories: rhythmbox_core_include_directories,
 )
 
+gtk_gir = gtk.name() == 'gtk4' ? 'Gtk-4.0' : 'Gtk-3.0'
 rb_gir = gnome.generate_gir(librhythmbox_core,
   dependencies: common_deps,
   link_with: [],
@@ -133,7 +136,7 @@ rb_gir = gnome.generate_gir(librhythmbox_core,
   nsversion: '3.0',
   identifier_prefix: 'RB',
   symbol_prefix: 'rb_',
-  includes: ['GObject-2.0', 'Gio-2.0', 'Gtk-3.0', 'Gst-1.0',
+  includes: ['GObject-2.0', 'Gio-2.0', gtk_gir, 'Gst-1.0',
     'GstPbutils-1.0', 'libxml2-2.0', mpid_gir[0]],
   install: true,
 )

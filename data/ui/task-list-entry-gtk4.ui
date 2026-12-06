@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0"/>
+  <object class="GtkImage" id="task-cancel-image">
+    <property name="icon_name">process-stop-symbolic</property>
+  </object>
+  <object class="GtkGrid" id="task-list-entry">
+    <property name="margin-start">6</property>
+    <property name="margin-end">6</property>
+    <property name="margin_top">6</property>
+    <property name="margin_bottom">6</property>
+    <property name="column_spacing">12</property>
+    <child>
+      <object class="GtkGrid">
+        <property name="valign">center</property>
+        <property name="hexpand">1</property>
+        <property name="column_homogeneous">1</property>
+        <child>
+          <object class="GtkGrid">
+            <property name="valign">center</property>
+            <property name="hexpand">1</property>
+            <child>
+              <object class="GtkLabel" id="task-label">
+                <property name="halign">start</property>
+                <property name="valign">center</property>
+                <property name="hexpand">1</property>
+                <property name="ellipsize">end</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">0</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="task-detail">
+                <property name="valign">center</property>
+                <property name="hexpand">1</property>
+                <property name="ellipsize">end</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">0</property>
+                </layout>
+              </object>
+            </child>
+            <layout>
+              <property name="column">0</property>
+              <property name="row">0</property>
+              <property name="column-span">2</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkProgressBar" id="task-progress">
+            <property name="valign">center</property>
+            <property name="hexpand">1</property>
+            <layout>
+              <property name="column">2</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+        <layout>
+          <property name="column">0</property>
+          <property name="row">0</property>
+          <property name="column-span">2</property>
+        </layout>
+      </object>
+    </child>
+    <child>
+      <object class="GtkButton" id="task-cancel">
+        <property name="focusable">1</property>
+        <property name="receives_default">1</property>
+        <property name="valign">center</property>
+        <property name="child">task-cancel-image</property>
+        <layout>
+          <property name="column">2</property>
+          <property name="row">0</property>
+        </layout>
+      </object>
+    </child>
+  </object>
+</interface>

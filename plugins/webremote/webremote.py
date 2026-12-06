@@ -26,7 +26,7 @@
 
 import gi
 gi.require_version('Soup', '3.0')
-from gi.repository import GLib, GObject, Gio, Peas, PeasGtk, Soup, Gtk
+from gi.repository import GLib, GObject, Gio, Peas, Soup, Gtk
 from gi.repository import RB
 import rb
 
@@ -576,14 +576,13 @@ class WebRemotePlugin(GObject.Object, Peas.Activatable):
 		self.server = None
 		self.connections = {}
 
-class WebRemoteConfig(GObject.Object, PeasGtk.Configurable):
+class WebRemoteConfig(GObject.Object, rb.PluginConfigurable):
 	__gtype_name__ = 'WebRemoteConfig'
 	object = GObject.property(type=GObject.Object)
 
 	def accesskey_focus_out_cb(self, widget, event):
 		k = widget.get_text()
 		if k != self.access_key:
-			print("changing access key to %s" % k)
 			self.access_key = k
 			self.settings['access-key'] = k
 
@@ -606,9 +605,7 @@ class WebRemoteConfig(GObject.Object, PeasGtk.Configurable):
 		self.settings = Gio.Settings.new("org.gnome.rhythmbox.plugins.webremote")
 		self.settings.connect("changed", self.settings_changed_cb)
 
-		ui_file = rb.find_plugin_file(self, "webremote-config.ui")
-		self.builder = Gtk.Builder()
-		self.builder.add_from_file(ui_file)
+		self.builder = rb.load_plugin_preferences(self, "webremote-config.ui")
 
 		content = self.builder.get_object("webremote-config")
 
@@ -620,7 +617,7 @@ class WebRemoteConfig(GObject.Object, PeasGtk.Configurable):
 		self.access_key = self.settings['access-key']
 		if self.access_key:
 			self.key_entry.set_text(self.access_key)
-		self.key_entry.connect("focus-out-event", self.accesskey_focus_out_cb)
+		rb.connect_entry_focus_leave(self.key_entry, self.accesskey_focus_out_cb)
 
 		return content
 

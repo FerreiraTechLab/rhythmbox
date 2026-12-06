@@ -76,19 +76,26 @@ static void rb_header_get_property (GObject *object,
 				    guint prop_id,
 				    GValue *value,
 				    GParamSpec *pspec);
+static void rb_header_update_elapsed (RBHeader *header);
+static void apply_slider_position (RBHeader *header);
+static void slider_changed_callback (GtkWidget *widget, RBHeader *header);
+#if GTK_MAJOR_VERSION >= 4
+static gboolean slider_event_cb (GtkEventControllerLegacy *controller, GdkEvent *event, RBHeader *header);
+static gboolean slider_scroll_cb (GtkEventControllerScroll *controller, double dx, double dy, RBHeader *header);
+static void slider_focus_left_cb (GtkEventControllerFocus *controller, RBHeader *header);
+static void artwork_pressed_cb (GtkGestureClick *gesture, int presses, double x, double y, RBHeader *header);
+#else
 static GtkSizeRequestMode rb_header_get_request_mode (GtkWidget *widget);
 static void rb_header_get_preferred_width (GtkWidget *widget,
 					   int *minimum_size,
 					   int *natural_size);
 static void rb_header_size_allocate (GtkWidget *widget, GtkAllocation *allocation);
-static void rb_header_update_elapsed (RBHeader *header);
-static void apply_slider_position (RBHeader *header);
 static gboolean slider_press_callback (GtkWidget *widget, GdkEventButton *event, RBHeader *header);
 static gboolean slider_moved_callback (GtkWidget *widget, GdkEventMotion *event, RBHeader *header);
 static gboolean slider_release_callback (GtkWidget *widget, GdkEventButton *event, RBHeader *header);
-static void slider_changed_callback (GtkWidget *widget, RBHeader *header);
 static gboolean slider_scroll_callback (GtkWidget *widget, GdkEventScroll *event, RBHeader *header);
 static gboolean slider_focus_out_callback (GtkWidget *widget, GdkEvent *event, RBHeader *header);
+#endif
 static void time_button_clicked_cb (GtkWidget *button, RBHeader *header);
 
 static void rb_header_elapsed_changed_cb (RBShellPlayer *player, gint64 elapsed, RBHeader *header);
@@ -99,8 +106,10 @@ static void rb_header_sync_time (RBHeader *header);
 static void art_cb (RBExtDBKey *key, RBExtDBKey *store_key, const char *filename, GValue *data, RBHeader *header);
 static void uri_dropped_cb (RBFadingImage *image, const char *uri, RBHeader *header);
 static void pixbuf_dropped_cb (RBFadingImage *image, GdkPixbuf *pixbuf, RBHeader *header);
+#if GTK_MAJOR_VERSION < 4
 static void image_button_press_cb (GtkWidget *widget, GdkEvent *event, RBHeader *header);
 static gboolean label_button_press_cb (GtkWidget *widget, GdkEventButton *event, RBHeader *header);
+#endif
 static void art_added_cb (RBExtDB *db, RBExtDBKey *key, const char *filename, GValue *data, RBHeader *header);
 static void volume_widget_changed_cb (GtkScaleButton *widget, gdouble volume, RBHeader *header);
 static void player_volume_changed_cb (RBShellPlayer *player, GParamSpec *pspec, RBHeader *header);
@@ -175,7 +184,9 @@ static void
 rb_header_class_init (RBHeaderClass *klass)
 {
 	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+#if GTK_MAJOR_VERSION < 4
 	GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
+#endif
 
 	object_class->constructed = rb_header_constructed;
 	object_class->dispose = rb_header_dispose;
@@ -184,10 +195,12 @@ rb_header_class_init (RBHeaderClass *klass)
 	object_class->set_property = rb_header_set_property;
 	object_class->get_property = rb_header_get_property;
 
+#if GTK_MAJOR_VERSION < 4
 	widget_class->get_request_mode = rb_header_get_request_mode;
 	widget_class->get_preferred_width = rb_header_get_preferred_width;
 	widget_class->size_allocate = rb_header_size_allocate;
 	/* GtkGrid's get_preferred_height_for_width does all we need here */
+#endif
 
 	/**
 	 * RBHeader:db:
@@ -296,17 +309,45 @@ rb_header_constructed (GObject *object)
 	RB_CHAIN_GOBJECT_METHOD (rb_header_parent_class, constructed, object);
 
 	gtk_grid_set_column_spacing (GTK_GRID (header), 6);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_margin_start (GTK_WIDGET (header), 3);
+	gtk_widget_set_margin_end (GTK_WIDGET (header), 3);
+	gtk_widget_set_margin_top (GTK_WIDGET (header), 3);
+	gtk_widget_set_margin_bottom (GTK_WIDGET (header), 3);
+#else
 	gtk_grid_set_column_homogeneous (GTK_GRID (header), TRUE);
 	gtk_container_set_border_width (GTK_CONTAINER (header), 3);
+#endif
 
 	/* set up position slider */
 	header->priv->adjustment = GTK_ADJUSTMENT (gtk_adjustment_new (0.0, 0.0, 10.0, 1.0, 10.0, 0.0));
 	header->priv->scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, header->priv->adjustment);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_hide (header->priv->scale);
+#else
 	gtk_widget_set_no_show_all (header->priv->scale, TRUE);
+#endif
 	gtk_range_set_fill_level (GTK_RANGE (header->priv->scale), 0.0);
 	gtk_range_set_show_fill_level (GTK_RANGE (header->priv->scale), FALSE);
 	gtk_range_set_restrict_to_fill_level (GTK_RANGE (header->priv->scale), FALSE);
 	gtk_widget_set_hexpand (header->priv->scale, TRUE);
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkEventController *pointer = gtk_event_controller_legacy_new ();
+		GtkEventController *scroll = gtk_event_controller_scroll_new (GTK_EVENT_CONTROLLER_SCROLL_VERTICAL |
+									     GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);
+		GtkEventController *focus = gtk_event_controller_focus_new ();
+
+		gtk_event_controller_set_propagation_phase (pointer, GTK_PHASE_CAPTURE);
+		gtk_event_controller_set_propagation_phase (scroll, GTK_PHASE_CAPTURE);
+		g_signal_connect_object (pointer, "event", G_CALLBACK (slider_event_cb), header, 0);
+		g_signal_connect_object (scroll, "scroll", G_CALLBACK (slider_scroll_cb), header, 0);
+		g_signal_connect_object (focus, "leave", G_CALLBACK (slider_focus_left_cb), header, 0);
+		gtk_widget_add_controller (header->priv->scale, pointer);
+		gtk_widget_add_controller (header->priv->scale, scroll);
+		gtk_widget_add_controller (header->priv->scale, focus);
+	}
+#else
 	g_signal_connect_object (G_OBJECT (header->priv->scale),
 				 "button_press_event",
 				 G_CALLBACK (slider_press_callback),
@@ -320,16 +361,17 @@ rb_header_constructed (GObject *object)
 				 G_CALLBACK (slider_moved_callback),
 				 header, 0);
 	g_signal_connect_object (G_OBJECT (header->priv->scale),
-				 "value_changed",
-				 G_CALLBACK (slider_changed_callback),
-				 header, 0);
-	g_signal_connect_object (G_OBJECT (header->priv->scale),
 				 "scroll_event",
 				 G_CALLBACK (slider_scroll_callback),
 				 header, 0);
 	g_signal_connect_object (G_OBJECT (header->priv->scale),
 				 "focus-out-event",
 				 G_CALLBACK (slider_focus_out_callback),
+				 header, 0);
+#endif
+	g_signal_connect_object (G_OBJECT (header->priv->scale),
+				 "value_changed",
+				 G_CALLBACK (slider_changed_callback),
 				 header, 0);
 	gtk_scale_set_draw_value (GTK_SCALE (header->priv->scale), FALSE);
 	gtk_widget_set_size_request (header->priv->scale, 150, -1);
@@ -347,10 +389,12 @@ rb_header_constructed (GObject *object)
 	gtk_label_set_ellipsize (GTK_LABEL (header->priv->song), PANGO_ELLIPSIZE_END);
 	gtk_widget_set_halign (header->priv->song, GTK_ALIGN_START);
 	gtk_widget_set_valign (header->priv->song, GTK_ALIGN_CENTER);
+#if GTK_MAJOR_VERSION < 4
 	g_signal_connect_object (header->priv->song,
 				 "button-press-event",
 				 G_CALLBACK (label_button_press_cb),
 				 header, 0);
+#endif
 
 	header->priv->details = g_object_ref (gtk_label_new (""));
 	gtk_widget_show (header->priv->details);
@@ -360,10 +404,12 @@ rb_header_constructed (GObject *object)
 	gtk_widget_set_hexpand (header->priv->details, TRUE);
 	gtk_widget_set_halign (header->priv->details, GTK_ALIGN_START);
 	gtk_widget_set_valign (header->priv->details, GTK_ALIGN_CENTER);
+#if GTK_MAJOR_VERSION < 4
 	g_signal_connect_object (header->priv->details,
 				 "button-press-event",
 				 G_CALLBACK (label_button_press_cb),
 				 header, 0);
+#endif
 
 	label = g_markup_printf_escaped (TITLE_FORMAT, _("Not Playing"));
 	header->priv->not_playing = g_object_ref (gtk_label_new (label));
@@ -375,23 +421,43 @@ rb_header_constructed (GObject *object)
 	gtk_widget_set_hexpand (header->priv->not_playing, TRUE);
 	gtk_widget_set_halign (header->priv->not_playing, GTK_ALIGN_START);
 	gtk_widget_set_valign (header->priv->not_playing, GTK_ALIGN_CENTER);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_grid_attach (GTK_GRID (header->priv->songbox), header->priv->not_playing, 0, 0, 1, 1);
+	gtk_grid_attach (GTK_GRID (header->priv->songbox), header->priv->song, 0, 1, 1, 1);
+	gtk_grid_attach (GTK_GRID (header->priv->songbox), header->priv->details, 0, 2, 1, 1);
+	gtk_widget_hide (header->priv->song);
+	gtk_widget_hide (header->priv->details);
+#else
 	gtk_container_add (GTK_CONTAINER (header->priv->songbox), header->priv->not_playing);
+#endif
+#if GTK_MAJOR_VERSION < 4
 	g_signal_connect_object (header->priv->not_playing,
 				 "button-press-event",
 				 G_CALLBACK (label_button_press_cb),
 				 header, 0);
+#endif
 
 	/* elapsed time / duration display */
 	header->priv->timelabel = gtk_label_new ("");
 	gtk_label_set_attributes (GTK_LABEL (header->priv->timelabel),
 				  rb_text_numeric_get_pango_attr_list ());
 	gtk_widget_set_halign (header->priv->timelabel, GTK_ALIGN_END);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_hide (header->priv->timelabel);
+#else
 	gtk_widget_set_no_show_all (header->priv->timelabel, TRUE);
+#endif
 
 	header->priv->timebutton = gtk_button_new ();
 	gtk_widget_set_valign (header->priv->timebutton, GTK_ALIGN_CENTER);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_button_set_has_frame (GTK_BUTTON (header->priv->timebutton), FALSE);
+	gtk_button_set_child (GTK_BUTTON (header->priv->timebutton), header->priv->timelabel);
+	gtk_widget_hide (header->priv->timebutton);
+#else
 	gtk_button_set_relief (GTK_BUTTON (header->priv->timebutton), GTK_RELIEF_NONE);
 	gtk_container_add (GTK_CONTAINER (header->priv->timebutton), header->priv->timelabel);
+#endif
 	g_signal_connect_object (header->priv->timebutton,
 				 "clicked",
 				 G_CALLBACK (time_button_clicked_cb),
@@ -406,7 +472,12 @@ rb_header_constructed (GObject *object)
 	header->priv->image = GTK_WIDGET (g_object_new (RB_TYPE_FADING_IMAGE,
 							"fallback", RB_STOCK_MISSING_ARTWORK,
 							NULL));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_size_request (header->priv->image, 48, 48);
+	gtk_widget_hide (header->priv->image);
+#else
 	gtk_widget_set_no_show_all (header->priv->image, TRUE);
+#endif
 	g_signal_connect (header->priv->image,
 			  "pixbuf-dropped",
 			  G_CALLBACK (pixbuf_dropped_cb),
@@ -415,10 +486,20 @@ rb_header_constructed (GObject *object)
 			  "uri-dropped",
 			  G_CALLBACK (uri_dropped_cb),
 			  header);
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkGesture *click = gtk_gesture_click_new ();
+
+		gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (click), GDK_BUTTON_PRIMARY);
+		g_signal_connect_object (click, "pressed", G_CALLBACK (artwork_pressed_cb), header, 0);
+		gtk_widget_add_controller (header->priv->image, GTK_EVENT_CONTROLLER (click));
+	}
+#else
 	g_signal_connect (header->priv->image,
 			  "button-press-event",
 			  G_CALLBACK (image_button_press_cb),
 			  header);
+#endif
 
 	/* volume button */
 	header->priv->volume_button = gtk_volume_button_new ();
@@ -581,6 +662,7 @@ rb_header_playing_song_changed_cb (RBShellPlayer *player, RhythmDBEntry *entry, 
 	header->priv->image_path = NULL;
 }
 
+#if GTK_MAJOR_VERSION < 4
 static GtkSizeRequestMode
 rb_header_get_request_mode (GtkWidget *widget)
 {
@@ -720,6 +802,7 @@ rb_header_size_allocate (GtkWidget *widget, GtkAllocation *allocation)
 		gtk_widget_size_allocate (RB_HEADER (widget)->priv->timebutton, &child_alloc);
 	}
 }
+#endif
 
 static void
 rb_header_set_property (GObject *object,
@@ -862,11 +945,17 @@ rb_header_sync (RBHeader *header)
 			  rhythmdb_entry_get_string (header->priv->entry, RHYTHMDB_PROP_LOCATION));
 		gboolean have_duration = (header->priv->duration > 0);
 
+#if GTK_MAJOR_VERSION >= 4
+		gtk_widget_hide (header->priv->not_playing);
+		gtk_widget_show (header->priv->song);
+		gtk_widget_show (header->priv->details);
+#else
 		if (gtk_widget_get_parent (header->priv->song) == NULL) {
 			gtk_container_remove (GTK_CONTAINER (header->priv->songbox), header->priv->not_playing);
 			gtk_container_add (GTK_CONTAINER (header->priv->songbox), header->priv->song);
 			gtk_container_add (GTK_CONTAINER (header->priv->songbox), header->priv->details);
 		}
+#endif
 
 		title = rhythmdb_entry_get_string (header->priv->entry, RHYTHMDB_PROP_TITLE);
 		album = rhythmdb_entry_get_string (header->priv->entry, RHYTHMDB_PROP_ALBUM);
@@ -982,11 +1071,17 @@ rb_header_sync (RBHeader *header)
 		g_free (streaming_title);
 	} else {
 		rb_debug ("not playing");
+#if GTK_MAJOR_VERSION >= 4
+		gtk_widget_hide (header->priv->song);
+		gtk_widget_hide (header->priv->details);
+		gtk_widget_show (header->priv->not_playing);
+#else
 		if (gtk_widget_get_parent (header->priv->not_playing) == NULL) {
 			gtk_container_remove (GTK_CONTAINER (header->priv->songbox), header->priv->song);
 			gtk_container_remove (GTK_CONTAINER (header->priv->songbox), header->priv->details);
 			gtk_container_add (GTK_CONTAINER (header->priv->songbox), header->priv->not_playing);
 		}
+#endif
 
 		rb_header_sync_time (header);
 		gtk_widget_set_sensitive (header->priv->scale, FALSE);
@@ -1031,25 +1126,29 @@ rb_header_sync_time (RBHeader *header)
 	rb_header_update_elapsed (header);
 }
 
-static gboolean
-slider_press_callback (GtkWidget *widget,
-		       GdkEventButton *event,
-		       RBHeader *header)
+static void
+slider_begin_drag (RBHeader *header)
 {
-	int height;
-
 	header->priv->slider_dragging = TRUE;
 	header->priv->slider_drag_moved = FALSE;
 	header->priv->latest_set_time = -1;
 	g_object_notify (G_OBJECT (header), "slider-dragging");
+}
 
-	/* hack: pretend the trough is at least 20 pixels high */
-	height = gtk_widget_get_allocated_height (widget);
+#if GTK_MAJOR_VERSION < 4
+static gboolean
+slider_press_callback (GtkWidget *widget, GdkEventButton *event, RBHeader *header)
+{
+	int height = gtk_widget_get_allocated_height (widget);
+
+	slider_begin_drag (header);
+
+	/* Pretend the trough is at least 20 pixels high. */
 	if (fabs (event->y - (height / 2)) < 10)
 		event->y = height / 2;
-
 	return FALSE;
 }
+#endif
 
 static gboolean
 slider_moved_timeout (RBHeader *header)
@@ -1060,16 +1159,14 @@ slider_moved_timeout (RBHeader *header)
 	return FALSE;
 }
 
-static gboolean
-slider_moved_callback (GtkWidget *widget,
-		       GdkEventMotion *event,
-		       RBHeader *header)
+static void
+slider_drag_moved (RBHeader *header)
 {
 	double progress;
 
 	if (header->priv->slider_dragging == FALSE) {
 		rb_debug ("slider is not dragging");
-		return FALSE;
+		return;
 	}
 	header->priv->slider_drag_moved = TRUE;
 
@@ -1086,7 +1183,6 @@ slider_moved_callback (GtkWidget *widget,
 	header->priv->slider_moved_timeout =
 		g_timeout_add (40, (GSourceFunc) slider_moved_timeout, header);
 
-	return FALSE;
 }
 
 static void
@@ -1105,14 +1201,12 @@ apply_slider_position (RBHeader *header)
 	}
 }
 
-static gboolean
-slider_release_callback (GtkWidget *widget,
-			 GdkEventButton *event,
-			 RBHeader *header)
+static void
+slider_end_drag (RBHeader *header)
 {
 	if (header->priv->slider_dragging == FALSE) {
 		rb_debug ("slider is not dragging");
-		return FALSE;
+		return;
 	}
 
 	if (header->priv->slider_moved_timeout != 0) {
@@ -1126,7 +1220,6 @@ slider_release_callback (GtkWidget *widget,
 	header->priv->slider_dragging = FALSE;
 	header->priv->slider_drag_moved = FALSE;
 	g_object_notify (G_OBJECT (header), "slider-dragging");
-	return FALSE;
 }
 
 static void
@@ -1143,6 +1236,68 @@ slider_changed_callback (GtkWidget *widget,
 	} else if (header->priv->slider_dragging) {
 		header->priv->slider_drag_moved = TRUE;
 	}
+}
+
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+slider_event_cb (GtkEventControllerLegacy *controller, GdkEvent *event, RBHeader *header)
+{
+	switch (gdk_event_get_event_type (event)) {
+	case GDK_BUTTON_PRESS:
+		if (gdk_button_event_get_button (event) == GDK_BUTTON_PRIMARY ||
+		    gdk_button_event_get_button (event) == GDK_BUTTON_MIDDLE)
+			slider_begin_drag (header);
+		break;
+	case GDK_BUTTON_RELEASE:
+		if (header->priv->slider_dragging)
+			slider_end_drag (header);
+		break;
+	case GDK_MOTION_NOTIFY:
+		if (header->priv->slider_dragging)
+			slider_drag_moved (header);
+		break;
+	case GDK_GRAB_BROKEN:
+		if (header->priv->slider_dragging)
+			slider_end_drag (header);
+		break;
+	default:
+		break;
+	}
+	return FALSE;
+}
+
+static gboolean
+slider_scroll_cb (GtkEventControllerScroll *controller, double dx, double dy, RBHeader *header)
+{
+	double value = gtk_adjustment_get_value (header->priv->adjustment);
+
+	if (dy == 0)
+		return FALSE;
+
+	gtk_adjustment_set_value (header->priv->adjustment,
+				  value + (dy < 0 ? SCROLL_UP_SEEK_OFFSET : SCROLL_DOWN_SEEK_OFFSET));
+	return TRUE;
+}
+
+static void
+slider_focus_left_cb (GtkEventControllerFocus *controller, RBHeader *header)
+{
+	if (header->priv->slider_dragging)
+		slider_end_drag (header);
+}
+#else
+static gboolean
+slider_moved_callback (GtkWidget *widget, GdkEventMotion *event, RBHeader *header)
+{
+	slider_drag_moved (header);
+	return FALSE;
+}
+
+static gboolean
+slider_release_callback (GtkWidget *widget, GdkEventButton *event, RBHeader *header)
+{
+	slider_end_drag (header);
+	return FALSE;
 }
 
 static gboolean
@@ -1173,16 +1328,11 @@ slider_scroll_callback (GtkWidget *widget, GdkEventScroll *event, RBHeader *head
 static gboolean
 slider_focus_out_callback (GtkWidget *widget, GdkEvent *event, RBHeader *header)
 {
-	if (header->priv->slider_dragging) {
-		if (header->priv->slider_drag_moved)
-			apply_slider_position (header);
-
-		header->priv->slider_dragging = FALSE;
-		header->priv->slider_drag_moved = FALSE;
-		g_object_notify (G_OBJECT (header), "slider-dragging");
-	}
+	if (header->priv->slider_dragging)
+		slider_end_drag (header);
 	return FALSE;
 }
+#endif
 
 static void
 rb_header_update_elapsed (RBHeader *header)
@@ -1198,6 +1348,9 @@ rb_header_update_elapsed (RBHeader *header)
 	if (header->priv->entry == NULL) {
 		gtk_label_set_text (GTK_LABEL (header->priv->timelabel), "");
 		gtk_widget_hide (header->priv->timelabel);
+#if GTK_MAJOR_VERSION >= 4
+		gtk_widget_hide (header->priv->timebutton);
+#endif
 		return;
 	}
 	gtk_widget_show (header->priv->timelabel);
@@ -1316,12 +1469,8 @@ uri_dropped_cb (RBFadingImage *image, const char *uri, RBHeader *header)
 }
 
 static void
-image_button_press_cb (GtkWidget *widget, GdkEvent *event, RBHeader *header)
+open_current_artwork (GtkWidget *widget, RBHeader *header)
 {
-	if (event->button.type != GDK_2BUTTON_PRESS ||
-	    event->button.button != 1)
-		return;
-
 	if (header->priv->image_path != NULL) {
 		GAppInfo *app;
 		GAppLaunchContext *context;
@@ -1341,6 +1490,22 @@ image_button_press_cb (GtkWidget *widget, GdkEvent *event, RBHeader *header)
 		g_list_free_full (files, g_object_unref);
 	}
 }
+
+#if GTK_MAJOR_VERSION >= 4
+static void
+artwork_pressed_cb (GtkGestureClick *gesture, int presses, double x, double y, RBHeader *header)
+{
+	if (presses == 2)
+		open_current_artwork (gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (gesture)), header);
+}
+#else
+static void
+image_button_press_cb (GtkWidget *widget, GdkEvent *event, RBHeader *header)
+{
+	if (event->button.type == GDK_2BUTTON_PRESS && event->button.button == 1)
+		open_current_artwork (widget, header);
+}
+#endif
 
 static void
 time_button_clicked_cb (GtkWidget *widget, RBHeader *header)
@@ -1367,6 +1532,7 @@ player_volume_changed_cb (RBShellPlayer *player, GParamSpec *pspec, RBHeader *he
 	header->priv->syncing_volume = FALSE;
 }
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean
 do_window_drag (RBHeader *header)
 {
@@ -1424,3 +1590,4 @@ label_button_press_cb (GtkWidget *label, GdkEventButton *event, RBHeader *header
 				    event->time);
 	return TRUE;
 }
+#endif

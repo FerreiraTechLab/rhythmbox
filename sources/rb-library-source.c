@@ -101,9 +101,12 @@ static void impl_pack_content (RBBrowserSource *source, GtkWidget *content);
 static void library_settings_changed_cb (GSettings *settings, const char *key, RBLibrarySource *source);
 static void encoding_settings_changed_cb (GSettings *settings, const char *key, RBLibrarySource *source);
 static void db_settings_changed_cb (GSettings *settings, const char *key, RBLibrarySource *source);
+static void update_library_location_from_entry (RBLibrarySource *source);
+#if GTK_MAJOR_VERSION < 4
 static gboolean rb_library_source_library_location_cb (GtkEntry *entry,
 						       GdkEventFocus *event,
 						       RBLibrarySource *source);
+#endif
 static void rb_library_source_sync_child_sources (RBLibrarySource *source);
 static void rb_library_source_path_changed_cb (GtkComboBox *box,
 						RBLibrarySource *source);
@@ -151,6 +154,9 @@ struct RBLibrarySourcePrivate
 	GList *child_sources;
 
 	GtkWidget *library_location_entry;
+#if GTK_MAJOR_VERSION >= 4
+	GtkFileChooserNative *location_dialog;
+#endif
 	GtkWidget *watch_library_check;
 	GtkWidget *layout_path_menu;
 	GtkWidget *layout_filename_menu;
@@ -207,6 +213,12 @@ rb_library_source_dispose (GObject *object)
 	RBLibrarySource *source;
 	source = RB_LIBRARY_SOURCE (object);
 
+#if GTK_MAJOR_VERSION >= 4
+	if (source->priv->location_dialog != NULL) {
+		gtk_native_dialog_destroy (GTK_NATIVE_DIALOG (source->priv->location_dialog));
+		g_clear_object (&source->priv->location_dialog);
+	}
+#endif
 	if (source->priv->shell_prefs) {
 		g_object_unref (source->priv->shell_prefs);
 		source->priv->shell_prefs = NULL;
@@ -340,10 +352,17 @@ rb_library_source_constructed (GObject *object)
 	g_object_get (source, "shell", &shell, NULL);
 	g_object_get (shell, "db", &source->priv->db, NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (source->priv->notebook, TRUE);
+	gtk_box_append (GTK_BOX (source), source->priv->notebook);
+#else
 	gtk_container_add (GTK_CONTAINER (source), source->priv->notebook);
+#endif
 
 	gtk_notebook_set_current_page (GTK_NOTEBOOK (source->priv->notebook), 0);
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (source->priv->notebook);
+#endif
 
 	source->priv->settings = g_settings_new ("org.gnome.rhythmbox.library");
 	g_signal_connect_object (source->priv->settings, "changed", G_CALLBACK (library_settings_changed_cb), source, 0);
@@ -434,9 +453,57 @@ impl_pack_content (RBBrowserSource *bsource, GtkWidget *content)
 {
 	RBLibrarySource *source = RB_LIBRARY_SOURCE (bsource);
 	gtk_notebook_append_page (GTK_NOTEBOOK (source->priv->notebook), content, NULL);
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (content);
+#endif
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+location_response_cb (GtkNativeDialog *dialog, int response, RBLibrarySource *source)
+{
+	if (response == GTK_RESPONSE_ACCEPT) {
+		GFile *file = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (dialog));
+
+		if (file != NULL) {
+			char *path = g_file_get_parse_name (file);
+
+			gtk_editable_set_text (GTK_EDITABLE (source->priv->library_location_entry), path);
+			update_library_location_from_entry (source);
+			g_free (path);
+			g_object_unref (file);
+		}
+	}
+	g_clear_object (&source->priv->location_dialog);
+}
+
+static void
+rb_library_source_location_button_clicked_cb (GtkButton *button, RBLibrarySource *source)
+{
+	GtkFileChooserNative *dialog;
+	GFile *music;
+
+	if (source->priv->location_dialog != NULL)
+		return;
+
+	dialog = gtk_file_chooser_native_new (_("Choose Library Location"), GTK_WINDOW (source->priv->shell_prefs),
+					      GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, NULL, NULL);
+	source->priv->location_dialog = dialog;
+	gtk_native_dialog_set_modal (GTK_NATIVE_DIALOG (dialog), TRUE);
+	music = g_file_new_for_path (rb_music_dir ());
+	gtk_file_chooser_add_shortcut_folder (GTK_FILE_CHOOSER (dialog), music, NULL);
+	g_object_unref (music);
+	g_signal_connect_object (dialog, "response", G_CALLBACK (location_response_cb), source, 0);
+	gtk_native_dialog_show (GTK_NATIVE_DIALOG (dialog));
+}
+
+static void
+library_location_focus_left (GtkEventControllerFocus *controller, RBLibrarySource *source)
+{
+	if (gtk_widget_get_sensitive (source->priv->library_location_entry))
+		update_library_location_from_entry (source);
+}
+#else
 static void
 location_response_cb (GtkDialog *dialog, int response, RBLibrarySource *source)
 {
@@ -474,6 +541,8 @@ rb_library_source_location_button_clicked_cb (GtkButton *button, RBLibrarySource
 	gtk_widget_show_all (dialog);
 }
 
+#endif
+
 static void
 update_library_locations (RBLibrarySource *source)
 {
@@ -486,9 +555,11 @@ update_library_locations (RBLibrarySource *source)
 	locations = g_settings_get_strv (source->priv->db_settings, "locations");
 
 	/* don't trigger the change notification */
+#if GTK_MAJOR_VERSION < 4
 	g_signal_handlers_block_by_func (G_OBJECT (source->priv->library_location_entry),
 					 G_CALLBACK (rb_library_source_library_location_cb),
 					 source);
+#endif
 
 	if (g_strv_length (locations) == 1) {
 		char *path;
@@ -496,21 +567,35 @@ update_library_locations (RBLibrarySource *source)
 		gtk_widget_set_sensitive (source->priv->library_location_entry, TRUE);
 
 		path = g_uri_unescape_string (locations[0], NULL);
+#if GTK_MAJOR_VERSION >= 4
+		gtk_editable_set_text (GTK_EDITABLE (source->priv->library_location_entry), path);
+#else
 		gtk_entry_set_text (GTK_ENTRY (source->priv->library_location_entry), path);
+#endif
 		g_free (path);
 	} else if (g_strv_length (locations) == 0) {
 		/* no library directories */
 		gtk_widget_set_sensitive (source->priv->library_location_entry, TRUE);
+#if GTK_MAJOR_VERSION >= 4
+		gtk_editable_set_text (GTK_EDITABLE (source->priv->library_location_entry), "");
+#else
 		gtk_entry_set_text (GTK_ENTRY (source->priv->library_location_entry), "");
+#endif
 	} else {
 		/* multiple library directories */
 		gtk_widget_set_sensitive (source->priv->library_location_entry, FALSE);
+#if GTK_MAJOR_VERSION >= 4
+		gtk_editable_set_text (GTK_EDITABLE (source->priv->library_location_entry), _("Multiple locations set"));
+#else
 		gtk_entry_set_text (GTK_ENTRY (source->priv->library_location_entry), _("Multiple locations set"));
+#endif
 	}
 
+#if GTK_MAJOR_VERSION < 4
 	g_signal_handlers_unblock_by_func (G_OBJECT (source->priv->library_location_entry),
 					   G_CALLBACK (rb_library_source_library_location_cb),
 					   source);
+#endif
 
 	g_strfreev (locations);
 }
@@ -610,7 +695,11 @@ impl_get_config_widget (RBDisplayPage *asource, RBShellPreferences *prefs)
 	g_object_ref (prefs);
 	source->priv->shell_prefs = prefs;
 
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load ("library-prefs-gtk4.ui", source);
+#else
 	builder = rb_builder_load ("library-prefs.ui", source);
+#endif
 	source->priv->config_widget =
 		GTK_WIDGET (gtk_builder_get_object (builder, "library_vbox"));
 
@@ -622,10 +711,19 @@ impl_get_config_widget (RBDisplayPage *asource, RBShellPreferences *prefs)
 			  "clicked",
 			  G_CALLBACK (rb_library_source_location_button_clicked_cb),
 			  asource);
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkEventController *focus = gtk_event_controller_focus_new ();
+
+		g_signal_connect_object (focus, "leave", G_CALLBACK (library_location_focus_left), source, 0);
+		gtk_widget_add_controller (source->priv->library_location_entry, focus);
+	}
+#else
 	g_signal_connect (source->priv->library_location_entry,
 			  "focus-out-event",
 			  G_CALLBACK (rb_library_source_library_location_cb),
 			  asource);
+#endif
 
 	source->priv->watch_library_check = GTK_WIDGET (gtk_builder_get_object (builder, "watch_library_check"));
 	g_settings_bind (source->priv->db_settings, "monitor-library",
@@ -637,7 +735,12 @@ impl_get_config_widget (RBDisplayPage *asource, RBShellPreferences *prefs)
 	tmp = gtk_builder_get_object (builder, "layout_path_menu_box");
 	label = gtk_builder_get_object (builder, "layout_path_menu_label");
 	source->priv->layout_path_menu = gtk_combo_box_text_new ();
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_hexpand (source->priv->layout_path_menu, TRUE);
+	gtk_box_append (GTK_BOX (tmp), source->priv->layout_path_menu);
+#else
 	gtk_box_pack_start (GTK_BOX (tmp), source->priv->layout_path_menu, TRUE, TRUE, 0);
+#endif
 	gtk_label_set_mnemonic_widget (GTK_LABEL (label), source->priv->layout_path_menu);
 	g_signal_connect (source->priv->layout_path_menu,
 			  "changed",
@@ -651,7 +754,12 @@ impl_get_config_widget (RBDisplayPage *asource, RBShellPreferences *prefs)
 	tmp = gtk_builder_get_object (builder, "layout_filename_menu_box");
 	label = gtk_builder_get_object (builder, "layout_filename_menu_label");
 	source->priv->layout_filename_menu = gtk_combo_box_text_new ();
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_hexpand (source->priv->layout_filename_menu, TRUE);
+	gtk_box_append (GTK_BOX (tmp), source->priv->layout_filename_menu);
+#else
 	gtk_box_pack_start (GTK_BOX (tmp), source->priv->layout_filename_menu, TRUE, TRUE, 0);
+#endif
 	gtk_label_set_mnemonic_widget (GTK_LABEL (label), source->priv->layout_filename_menu);
 	g_signal_connect (source->priv->layout_filename_menu,
 			  "changed",
@@ -663,10 +771,17 @@ impl_get_config_widget (RBDisplayPage *asource, RBShellPreferences *prefs)
 	}
 
 	holder = GTK_WIDGET (gtk_builder_get_object (builder, "encoding_settings_holder"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_grid_attach (GTK_GRID (holder),
+			 rb_encoding_settings_new (source->priv->encoding_settings,
+						   rb_gst_get_default_encoding_target (), FALSE),
+			 0, 0, 1, 1);
+#else
 	gtk_container_add (GTK_CONTAINER (holder),
 			   rb_encoding_settings_new (source->priv->encoding_settings,
 						     rb_gst_get_default_encoding_target (),
 						     FALSE));
+#endif
 
 	source->priv->layout_example_label = GTK_WIDGET (gtk_builder_get_object (builder, "layout_example_label"));
 
@@ -678,17 +793,19 @@ impl_get_config_widget (RBDisplayPage *asource, RBShellPreferences *prefs)
 	return source->priv->config_widget;
 }
 
-static gboolean
-rb_library_source_library_location_cb (GtkEntry *entry,
-				       GdkEventFocus *event,
-				       RBLibrarySource *source)
+static void
+update_library_location_from_entry (RBLibrarySource *source)
 {
 	const char *path;
 	const char *locations[2] = { NULL, NULL };
 	GFile *file;
 	char *uri;
 
-	path = gtk_entry_get_text (entry);
+#if GTK_MAJOR_VERSION >= 4
+	path = gtk_editable_get_text (GTK_EDITABLE (source->priv->library_location_entry));
+#else
+	path = gtk_entry_get_text (GTK_ENTRY (source->priv->library_location_entry));
+#endif
 	file = g_file_parse_name (path);
 	uri = g_file_get_uri (file);
 	g_object_unref (file);
@@ -700,8 +817,16 @@ rb_library_source_library_location_cb (GtkEntry *entry,
 	g_settings_set_strv (source->priv->db_settings, "locations", locations);
 
 	g_free (uri);
+}
+
+#if GTK_MAJOR_VERSION < 4
+static gboolean
+rb_library_source_library_location_cb (GtkEntry *entry, GdkEventFocus *event, RBLibrarySource *source)
+{
+	update_library_location_from_entry (source);
 	return FALSE;
 }
+#endif
 
 static gboolean
 impl_receive_drag (RBDisplayPage *asource, RBDisplayPageDrop *data)
@@ -1537,7 +1662,9 @@ rb_library_source_show_import_dialog (RBLibrarySource *source)
 				  G_CALLBACK (import_dialog_status_notify_cb),
 				  source);
 
+#if GTK_MAJOR_VERSION < 4
 		gtk_widget_show_all (GTK_WIDGET (source->priv->import_dialog));
+#endif
 		gtk_notebook_append_page (GTK_NOTEBOOK (source->priv->notebook),
 					  source->priv->import_dialog,
 					  NULL);

@@ -1160,18 +1160,32 @@ rb_scale_pixbuf_to_size (GdkPixbuf *pixbuf, GtkIconSize size)
 
 	g_return_val_if_fail (GDK_IS_PIXBUF (pixbuf), NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	switch (size) {
+	case GTK_ICON_SIZE_INHERIT:
+	case GTK_ICON_SIZE_NORMAL:
+		icon_size = 16;
+		break;
+	case GTK_ICON_SIZE_LARGE:
+		icon_size = 32;
+		break;
+	default:
+		return NULL;
+	}
+#else
 	if (gtk_icon_size_lookup (size, &icon_size, NULL) == FALSE)
 		return NULL;
+#endif
 
 	width = gdk_pixbuf_get_width (pixbuf);
 	height = gdk_pixbuf_get_height (pixbuf);
 
 	if (width > height) {
 		d_width = icon_size;
-		d_height = d_width * height / width;
+		d_height = MAX (1, (gint64) d_width * height / width);
 	} else {
 		d_height = icon_size;
-		d_width = d_height * width / height;
+		d_width = MAX (1, (gint64) d_height * width / height);
 	}
 
 	return gdk_pixbuf_scale_simple (pixbuf, d_width, d_height, GDK_INTERP_BILINEAR);

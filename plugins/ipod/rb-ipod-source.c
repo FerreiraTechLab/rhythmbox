@@ -423,6 +423,16 @@ finish_construction (RBiPodSource *source)
 }
 
 static void
+destroy_ipod_dialog (GtkWidget *dialog)
+{
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
+	gtk_widget_destroy (dialog);
+#endif
+}
+
+static void
 first_time_dialog_response_cb (GtkDialog *dialog, int response, RBiPodSource *source)
 {
 	const Itdb_IpodInfo *info;
@@ -437,7 +447,7 @@ first_time_dialog_response_cb (GtkDialog *dialog, int response, RBiPodSource *so
 	priv->init_dialog = NULL;
 
 	if (response != GTK_RESPONSE_ACCEPT) {
-		gtk_widget_destroy (GTK_WIDGET (dialog));
+		destroy_ipod_dialog (GTK_WIDGET (dialog));
 		rb_display_page_delete_thyself (RB_DISPLAY_PAGE (source));
 		return;
 	}
@@ -445,17 +455,21 @@ first_time_dialog_response_cb (GtkDialog *dialog, int response, RBiPodSource *so
 	/* get model number and name */
 	tree_model = gtk_combo_box_get_model (GTK_COMBO_BOX (priv->model_combo));
 	if (!gtk_combo_box_get_active_iter (GTK_COMBO_BOX (priv->model_combo), &iter)) {
-		gtk_widget_destroy (GTK_WIDGET (dialog));
+		destroy_ipod_dialog (GTK_WIDGET (dialog));
 		rb_display_page_delete_thyself (RB_DISPLAY_PAGE (source));
 		return;
 	}
 	gtk_tree_model_get (tree_model, &iter, /* COL_INFO */ 0, &info, -1);
+#if GTK_MAJOR_VERSION >= 4
+	ipod_name = g_strdup (gtk_editable_get_text (GTK_EDITABLE (priv->name_entry)));
+#else
 	ipod_name = g_strdup (gtk_entry_get_text (GTK_ENTRY (priv->name_entry)));
+#endif
 
 	/* get mountpoint again */
 	root = g_mount_get_root (priv->mount);
 	if (root == NULL) {
-		gtk_widget_destroy (GTK_WIDGET (dialog));
+		destroy_ipod_dialog (GTK_WIDGET (dialog));
 		return;
 	}
 	mountpoint = g_file_get_path (root);
@@ -471,7 +485,7 @@ first_time_dialog_response_cb (GtkDialog *dialog, int response, RBiPodSource *so
 		finish_construction (source);
 	}
 
-	gtk_widget_destroy (GTK_WIDGET (dialog));
+	destroy_ipod_dialog (GTK_WIDGET (dialog));
 	g_free (mountpoint);
 	g_free (ipod_name);
 }
@@ -497,7 +511,11 @@ create_init_dialog (RBiPodSource *source)
 	}
 
 	g_object_get (source, "plugin", &plugin, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load_plugin_file (G_OBJECT (plugin), "ipod-init-gtk4.ui", NULL);
+#else
 	builder = rb_builder_load_plugin_file (G_OBJECT (plugin), "ipod-init.ui", NULL);
+#endif
 	g_object_unref (plugin);
 
 	priv->init_dialog = GTK_WIDGET (gtk_builder_get_object (builder, "ipod_init"));
@@ -510,6 +528,12 @@ create_init_dialog (RBiPodSource *source)
 			  G_CALLBACK (first_time_dialog_response_cb),
 			  source);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_dialog_add_buttons (GTK_DIALOG (priv->init_dialog),
+				_("_Cancel"), GTK_RESPONSE_CANCEL,
+				_("_Initialize"), GTK_RESPONSE_ACCEPT, NULL);
+	gtk_window_present (GTK_WINDOW (priv->init_dialog));
+#endif
 	g_object_unref (builder);
 	g_free (mountpoint);
 	return TRUE;
@@ -584,7 +608,7 @@ rb_ipod_source_dispose (GObject *object)
 	g_clear_object (&priv->mount);
 
 	if (priv->init_dialog) {
-		gtk_widget_destroy (priv->init_dialog);
+		destroy_ipod_dialog (priv->init_dialog);
 		priv->init_dialog = NULL;
 	}
 
@@ -1982,6 +2006,15 @@ rb_ipod_source_lookup_track (RBiPodSource *source,
 	return g_hash_table_lookup (priv->entry_map, entry);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+ipod_name_focus_left (GtkEventControllerFocus *controller, RBMediaPlayerSource *source)
+{
+	GtkWidget *entry = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (controller));
+
+	g_object_set (source, "name", gtk_editable_get_text (GTK_EDITABLE (entry)), NULL);
+}
+#else
 static gboolean
 ipod_name_changed_cb (GtkWidget     *widget,
  		      GdkEventFocus *event,
@@ -1993,6 +2026,8 @@ ipod_name_changed_cb (GtkWidget     *widget,
 	return FALSE;
 }
 
+
+#endif
 
 static void
 impl_show_properties (RBMediaPlayerSource *source, GtkWidget *info_box, GtkWidget *notebook)
@@ -2019,19 +2054,40 @@ impl_show_properties (RBMediaPlayerSource *source, GtkWidget *info_box, GtkWidge
 	}
 
 	g_object_get (source, "plugin", &plugin, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load_plugin_file (plugin, "ipod-info-gtk4.ui", NULL);
+#else
 	builder = rb_builder_load_plugin_file (plugin, "ipod-info.ui", NULL);
+#endif
 	g_object_unref (plugin);
 
 	ipod_dev = rb_ipod_db_get_device (priv->ipod_db);
 
 	/* basic tab stuff */
 	widget = GTK_WIDGET (gtk_builder_get_object (builder, "ipod-basic-info"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (info_box), widget);
+#else
 	gtk_box_pack_start (GTK_BOX (info_box), widget, TRUE, TRUE, 0);
+#endif
 
 	widget = GTK_WIDGET (gtk_builder_get_object (builder, "ipod-name-entry"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_editable_set_text (GTK_EDITABLE (widget), rb_ipod_db_get_ipod_name (priv->ipod_db));
+#else
 	gtk_entry_set_text (GTK_ENTRY (widget), rb_ipod_db_get_ipod_name (priv->ipod_db));
+#endif
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkEventController *focus = gtk_event_controller_focus_new ();
+
+		g_signal_connect_object (focus, "leave", G_CALLBACK (ipod_name_focus_left), source, 0);
+		gtk_widget_add_controller (widget, focus);
+	}
+#else
 	g_signal_connect (widget, "focus-out-event",
  			  (GCallback)ipod_name_changed_cb, source);
+#endif
 
 	num_podcasts = 0;
 	g_hash_table_iter_init (&iter, priv->entry_map);

@@ -102,7 +102,11 @@ rb_track_transfer_queue_new (RBShell *shell)
 static void
 overwrite_response_cb (GtkDialog *dialog, int response, RBTrackTransferQueue *queue)
 {
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 
 	switch (response) {
 	case GTK_RESPONSE_YES:
@@ -392,7 +396,11 @@ missing_encoder_response_cb (GtkDialog *dialog, gint response, RBTrackTransferQu
 		g_assert_not_reached ();
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 }
 
 static void

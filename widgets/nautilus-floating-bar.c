@@ -26,7 +26,9 @@
 #include "nautilus-floating-bar.h"
 #include "rb-text-helpers.h"
 
+#if GTK_MAJOR_VERSION < 4
 #define HOVER_HIDE_TIMEOUT_INTERVAL 100
+#endif
 
 struct _NautilusFloatingBar
 {
@@ -40,7 +42,11 @@ struct _NautilusFloatingBar
     GtkWidget *spinner;
     gboolean show_spinner;
     gboolean is_interactive;
+#if GTK_MAJOR_VERSION >= 4
+    GtkEventController *motion;
+#else
     guint hover_timeout_id;
+#endif
 };
 
 enum
@@ -80,7 +86,9 @@ nautilus_floating_bar_finalize (GObject *obj)
 {
     NautilusFloatingBar *self = NAUTILUS_FLOATING_BAR (obj);
 
+#if GTK_MAJOR_VERSION < 4
     nautilus_floating_bar_remove_hover_timeout (self);
+#endif
     g_free (self->primary_label);
     g_free (self->details_label);
 
@@ -178,6 +186,66 @@ update_labels (NautilusFloatingBar *self)
     gtk_widget_set_visible (self->details_label_widget, details_visible);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+overlay_motion_cb (GtkEventControllerMotion *controller,
+                   double                    x,
+                   double                    y,
+                   NautilusFloatingBar      *self)
+{
+    GtkWidget *widget = GTK_WIDGET (self);
+    GtkWidget *parent = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (controller));
+    graphene_rect_t bounds;
+    graphene_point_t point = GRAPHENE_POINT_INIT (x, y);
+    gboolean hide;
+
+    hide = !self->is_interactive && gtk_widget_get_mapped (widget) &&
+           gtk_widget_compute_bounds (widget, parent, &bounds) &&
+           graphene_rect_contains_point (&bounds, &point);
+    /* Keep the bounds available while the pointer is over the bar. */
+    gtk_widget_set_opacity (widget, hide ? 0.0 : 1.0);
+}
+
+static void
+overlay_leave_cb (GtkEventControllerMotion *controller,
+                  NautilusFloatingBar      *self)
+{
+    gtk_widget_set_opacity (GTK_WIDGET (self), 1.0);
+}
+
+static void
+nautilus_floating_bar_root (GtkWidget *widget)
+{
+    NautilusFloatingBar *self = NAUTILUS_FLOATING_BAR (widget);
+
+    GTK_WIDGET_CLASS (nautilus_floating_bar_parent_class)->root (widget);
+
+    self->motion = gtk_event_controller_motion_new ();
+    gtk_event_controller_set_propagation_phase (self->motion, GTK_PHASE_CAPTURE);
+    g_signal_connect (self->motion, "enter", G_CALLBACK (overlay_motion_cb), self);
+    g_signal_connect (self->motion, "motion", G_CALLBACK (overlay_motion_cb), self);
+    g_signal_connect (self->motion, "leave", G_CALLBACK (overlay_leave_cb), self);
+    gtk_widget_add_controller (gtk_widget_get_parent (widget), self->motion);
+}
+
+static void
+nautilus_floating_bar_unroot (GtkWidget *widget)
+{
+    NautilusFloatingBar *self = NAUTILUS_FLOATING_BAR (widget);
+
+    gtk_widget_remove_controller (gtk_event_controller_get_widget (self->motion), self->motion);
+    self->motion = NULL;
+
+    GTK_WIDGET_CLASS (nautilus_floating_bar_parent_class)->unroot (widget);
+}
+
+static void
+nautilus_floating_bar_unmap (GtkWidget *widget)
+{
+    gtk_widget_set_opacity (widget, 1.0);
+    GTK_WIDGET_CLASS (nautilus_floating_bar_parent_class)->unmap (widget);
+}
+#else
 void
 nautilus_floating_bar_remove_hover_timeout (NautilusFloatingBar *self)
 {
@@ -382,6 +450,7 @@ nautilus_floating_bar_get_preferred_height_for_width (GtkWidget *widget,
     *minimum_size += border.top + border.bottom;
     *natural_size += border.top + border.bottom;
 }
+#endif
 
 static void
 nautilus_floating_bar_constructed (GObject *obj)
@@ -394,16 +463,26 @@ nautilus_floating_bar_constructed (GObject *obj)
     box = GTK_WIDGET (obj);
 
     w = gtk_spinner_new ();
+#if GTK_MAJOR_VERSION >= 4
+    gtk_box_append (GTK_BOX (box), w);
+    gtk_spinner_set_spinning (GTK_SPINNER (w), self->show_spinner);
+#else
     gtk_box_pack_start (GTK_BOX (box), w, FALSE, FALSE, 0);
-    gtk_widget_set_visible (w, self->show_spinner);
     gtk_spinner_start (GTK_SPINNER (w));
+#endif
+    gtk_widget_set_visible (w, self->show_spinner);
     self->spinner = w;
 
     gtk_widget_set_size_request (w, 16, 16);
     gtk_widget_set_margin_start (w, 8);
 
     labels_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+#if GTK_MAJOR_VERSION >= 4
+    gtk_widget_set_hexpand (labels_box, TRUE);
+    gtk_box_append (GTK_BOX (box), labels_box);
+#else
     gtk_box_pack_start (GTK_BOX (box), labels_box, TRUE, TRUE, 0);
+#endif
     g_object_set (labels_box,
                   "margin-top", 2,
                   "margin-bottom", 2,
@@ -415,7 +494,11 @@ nautilus_floating_bar_constructed (GObject *obj)
     w = gtk_label_new (NULL);
     gtk_label_set_ellipsize (GTK_LABEL (w), PANGO_ELLIPSIZE_MIDDLE);
     gtk_label_set_single_line_mode (GTK_LABEL (w), TRUE);
+#if GTK_MAJOR_VERSION >= 4
+    gtk_box_append (GTK_BOX (labels_box), w);
+#else
     gtk_container_add (GTK_CONTAINER (labels_box), w);
+#endif
     self->primary_label_widget = w;
     gtk_widget_show (w);
 
@@ -423,18 +506,26 @@ nautilus_floating_bar_constructed (GObject *obj)
 
     w = gtk_label_new (NULL);
     gtk_label_set_single_line_mode (GTK_LABEL (w), TRUE);
+#if GTK_MAJOR_VERSION >= 4
+    gtk_box_append (GTK_BOX (labels_box), w);
+#else
     gtk_container_add (GTK_CONTAINER (labels_box), w);
+#endif
     self->details_label_widget = w;
-    gtk_widget_show (w);
+    update_labels (self);
 }
 
 static void
 nautilus_floating_bar_init (NautilusFloatingBar *self)
 {
-    GtkStyleContext *context;
+    GtkWidget *widget = GTK_WIDGET (self);
 
-    context = gtk_widget_get_style_context (GTK_WIDGET (self));
-    gtk_style_context_add_class (context, "floating-bar");
+#if GTK_MAJOR_VERSION >= 4
+    gtk_widget_add_css_class (widget, "floating-bar");
+    gtk_widget_set_can_target (widget, FALSE);
+#else
+    gtk_style_context_add_class (gtk_widget_get_style_context (widget), "floating-bar");
+#endif
 }
 
 static void
@@ -448,11 +539,17 @@ nautilus_floating_bar_class_init (NautilusFloatingBarClass *klass)
     oclass->get_property = nautilus_floating_bar_get_property;
     oclass->finalize = nautilus_floating_bar_finalize;
 
+#if GTK_MAJOR_VERSION >= 4
+    wclass->root = nautilus_floating_bar_root;
+    wclass->unroot = nautilus_floating_bar_unroot;
+    wclass->unmap = nautilus_floating_bar_unmap;
+#else
     wclass->get_preferred_width = nautilus_floating_bar_get_preferred_width;
     wclass->get_preferred_width_for_height = nautilus_floating_bar_get_preferred_width_for_height;
     wclass->get_preferred_height = nautilus_floating_bar_get_preferred_height;
     wclass->get_preferred_height_for_width = nautilus_floating_bar_get_preferred_height_for_width;
     wclass->parent_set = nautilus_floating_bar_parent_set;
+#endif
 
     properties[PROP_PRIMARY_LABEL] =
         g_param_spec_string ("primary-label",
@@ -531,6 +628,9 @@ nautilus_floating_bar_set_show_spinner (NautilusFloatingBar *self,
     if (self->show_spinner != show_spinner)
     {
         self->show_spinner = show_spinner;
+#if GTK_MAJOR_VERSION >= 4
+        gtk_spinner_set_spinning (GTK_SPINNER (self->spinner), show_spinner);
+#endif
         gtk_widget_set_visible (self->spinner,
                                 show_spinner);
 
@@ -558,6 +658,15 @@ nautilus_floating_bar_add_action (NautilusFloatingBar *self,
                                   gint                 action_id)
 {
     GtkWidget *button;
+#if GTK_MAJOR_VERSION >= 4
+    button = gtk_button_new_from_icon_name (icon_name);
+    gtk_widget_add_css_class (button, "circular");
+    gtk_widget_add_css_class (button, "flat");
+    gtk_widget_set_valign (button, GTK_ALIGN_CENTER);
+    gtk_box_append (GTK_BOX (self), button);
+    gtk_widget_set_can_target (GTK_WIDGET (self), TRUE);
+    gtk_widget_set_opacity (GTK_WIDGET (self), 1.0);
+#else
     GtkStyleContext *context;
 
     button = gtk_button_new_from_icon_name (icon_name, GTK_ICON_SIZE_MENU);
@@ -567,9 +676,11 @@ nautilus_floating_bar_add_action (NautilusFloatingBar *self,
     gtk_widget_set_valign (button, GTK_ALIGN_CENTER);
     gtk_box_pack_end (GTK_BOX (self), button, FALSE, FALSE, 0);
     gtk_widget_show (button);
+#endif
 
     g_object_set_data (G_OBJECT (button), "action-id",
                        GINT_TO_POINTER (action_id));
+    g_object_set_data (G_OBJECT (button), "floating-bar", self);
 
     g_signal_connect (button, "clicked",
                       G_CALLBACK (action_button_clicked_cb), self);
@@ -581,6 +692,18 @@ void
 nautilus_floating_bar_cleanup_actions (NautilusFloatingBar *self)
 {
     GtkWidget *widget;
+#if GTK_MAJOR_VERSION >= 4
+    GtkWidget *next;
+
+    for (widget = gtk_widget_get_first_child (GTK_WIDGET (self)); widget != NULL; widget = next)
+    {
+        next = gtk_widget_get_next_sibling (widget);
+        if (g_object_get_data (G_OBJECT (widget), "floating-bar") == self)
+            gtk_box_remove (GTK_BOX (self), widget);
+    }
+
+    gtk_widget_set_can_target (GTK_WIDGET (self), FALSE);
+#else
     GList *children, *l;
     gpointer data;
 
@@ -590,10 +713,10 @@ nautilus_floating_bar_cleanup_actions (NautilusFloatingBar *self)
     while (l != NULL)
     {
         widget = l->data;
-        data = g_object_get_data (G_OBJECT (widget), "action-id");
+        data = g_object_get_data (G_OBJECT (widget), "floating-bar");
         l = l->next;
 
-        if (data != NULL)
+        if (data == self)
         {
             /* destroy this */
             gtk_widget_destroy (widget);
@@ -601,6 +724,7 @@ nautilus_floating_bar_cleanup_actions (NautilusFloatingBar *self)
     }
 
     g_list_free (children);
+#endif
 
     self->is_interactive = FALSE;
 }

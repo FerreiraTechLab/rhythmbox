@@ -38,7 +38,6 @@
 #include <gmodule.h>
 #include <gtk/gtk.h>
 #include <libdmapsharing/dmap.h>
-#include <libpeas-gtk/peas-gtk.h>
 #include <libsoup/soup.h>
 
 #include "rb-application.h"
@@ -57,6 +56,7 @@
 #include "rb-dmap-container-db-adapter.h"
 #include "rb-file-helpers.h"
 #include "rb-plugin-macros.h"
+#include "rb-plugin-configure-compat.h"
 #include "rb-rhythmdb-dmap-db-adapter.h"
 #include "rb-rhythmdb-query-model-dmap-db-adapter.h"
 #include "rb-shell.h"
@@ -83,8 +83,10 @@ struct _RBDaapPlugin
 {
 	PeasExtensionBase parent;
 
+#if GTK_MAJOR_VERSION < 4
 	GtkBuilder *builder;
 	GtkWidget *preferences;
+#endif
 	gboolean sharing;
 	gboolean shutdown;
 
@@ -132,28 +134,29 @@ static void libdmapsharing_debug (const gchar *domain,
 static void register_daap_dbus_iface (RBDaapPlugin *plugin);
 static void unregister_daap_dbus_iface (RBDaapPlugin *plugin);
 
-static void peas_gtk_configurable_iface_init (PeasGtkConfigurableInterface *iface);
+static void configurable_iface_init (PluginConfigurableInterface *iface);
 
 RB_DEFINE_PLUGIN(RB_TYPE_DAAP_PLUGIN,
 		 RBDaapPlugin,
 		 rb_daap_plugin,
-		 (G_IMPLEMENT_INTERFACE_DYNAMIC (PEAS_GTK_TYPE_CONFIGURABLE,
-						peas_gtk_configurable_iface_init)))
+		 (G_IMPLEMENT_INTERFACE_DYNAMIC (PLUGIN_CONFIGURABLE_TYPE,
+						configurable_iface_init)))
 
 static void
-rb_daap_plugin_init (RBDaapPlugin *plugin)
+load_settings (RBDaapPlugin *plugin)
 {
 	g_autoptr(GSettings) daap_settings = NULL;
-
-	rb_debug ("RBDaapPlugin initialising");
-	rb_daap_src_set_plugin (G_OBJECT (plugin));
 
 	plugin->settings = g_settings_new ("org.gnome.rhythmbox.sharing");
 
 	daap_settings = g_settings_new ("org.gnome.rhythmbox.plugins.daap");
 	plugin->dacp_settings = g_settings_get_child (daap_settings, "dacp");
+}
 
-	rb_register_gst_plugin ();
+static void
+rb_daap_plugin_init (RBDaapPlugin *plugin)
+{
+	rb_debug ("RBDaapPlugin initialising");
 }
 
 static void
@@ -164,6 +167,9 @@ impl_activate (PeasActivatable *bplugin)
 	g_autoptr(RBShell) shell = NULL;
 	GApplication *app;
 
+	load_settings (plugin);
+	rb_daap_src_set_plugin (G_OBJECT (plugin));
+	rb_register_gst_plugin ();
 	plugin->shutdown = FALSE;
 
 	g_log_set_handler ("libdmapsharing",
@@ -244,9 +250,12 @@ impl_deactivate	(PeasActivatable *bplugin)
 	}
 
 	g_clear_object (&plugin->settings);
+	g_clear_object (&plugin->dacp_settings);
 	g_clear_object (&plugin->dacp_share);
+#if GTK_MAJOR_VERSION < 4
 	g_clear_pointer (&plugin->preferences, gtk_widget_destroy);
 	g_clear_object (&plugin->builder);
+#endif
 	g_clear_object (&plugin->bus);
 }
 
@@ -516,7 +525,11 @@ new_daap_share_location_added_cb (RBURIDialog *dialog,
 static void
 new_daap_share_response_cb (GtkDialog *dialog, gint response, gpointer meh)
 {
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 }
 
 static void
@@ -529,8 +542,12 @@ new_share_action_cb (GSimpleAction *action, GVariant *parameter, gpointer data)
 	g_signal_connect_object (dialog, "location-added",
 				 G_CALLBACK (new_daap_share_location_added_cb),
 				 plugin, 0);
-	gtk_widget_show_all (dialog);
 	g_signal_connect (dialog, "response", G_CALLBACK (new_daap_share_response_cb), NULL);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_present (GTK_WINDOW (dialog));
+#else
+	gtk_widget_show_all (dialog);
+#endif
 }
 
 /* daap:// URI -> RBDAAPSource mapping */
@@ -603,7 +620,7 @@ rb_daap_plugin_shutdown (RBDaapPlugin *plugin)
 /* should move this to a separate class really */
 
 static void
-forget_remotes_button_toggled_cb (GtkToggleButton *button,
+forget_remotes_button_toggled_cb (GtkButton *button,
 				  gpointer data)
 {
 	g_autoptr(GSettings) dacp_settings = NULL;
@@ -614,6 +631,7 @@ forget_remotes_button_toggled_cb (GtkToggleButton *button,
 	g_settings_reset (dacp_settings, "known-remotes");
 }
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean
 share_name_entry_focus_out_event_cb (GtkEntry *entry,
 				     GdkEventFocus *event,
@@ -752,18 +770,73 @@ update_config_widget (RBDaapPlugin *plugin)
 }
 
 static GtkWidget *
-impl_create_configure_widget (PeasGtkConfigurable *bplugin)
+impl_create_configure_widget (PluginConfigurable *bplugin)
 {
 	RBDaapPlugin *plugin = RB_DAAP_PLUGIN (bplugin);
 
+	if (plugin->settings == NULL)
+		load_settings (plugin);
 	plugin->builder = rb_builder_load_plugin_file (G_OBJECT (plugin), "daap-prefs.ui", NULL);
 	update_config_widget (plugin);
 
 	return GTK_WIDGET (gtk_builder_get_object (plugin->builder, "daap_vbox"));
 }
+#else
+static void
+save_entry_on_leave (GtkEventControllerFocus *controller, GSettings *settings)
+{
+	GtkEditable *entry = GTK_EDITABLE (gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (controller)));
+	const char *key = g_object_get_data (G_OBJECT (controller), "rb-setting-key");
+
+	g_settings_set_string (settings, key, gtk_editable_get_text (entry));
+}
 
 static void
-peas_gtk_configurable_iface_init (PeasGtkConfigurableInterface *iface)
+configure_entry (GtkWidget *entry, GSettings *settings, const char *key, const char *fallback)
+{
+	GtkEventController *controller = gtk_event_controller_focus_new ();
+	g_autofree char *text = g_settings_get_string (settings, key);
+
+	gtk_editable_set_text (GTK_EDITABLE (entry), text[0] != '\0' ? text : fallback);
+	g_object_set_data (G_OBJECT (controller), "rb-setting-key", (gpointer) key);
+	g_signal_connect_object (controller, "leave", G_CALLBACK (save_entry_on_leave), settings, 0);
+	gtk_widget_add_controller (entry, controller);
+}
+
+static GtkWidget *
+impl_create_configure_widget (PluginConfigurable *bplugin)
+{
+	g_autoptr(GtkBuilder) builder = NULL;
+	g_autoptr(GSettings) settings = g_settings_new ("org.gnome.rhythmbox.sharing");
+	g_autoptr(GSettings) daap = g_settings_new ("org.gnome.rhythmbox.plugins.daap");
+	g_autoptr(GSettings) dacp = g_settings_get_child (daap, "dacp");
+	g_autofree char *share_name = rb_daap_sharing_default_share_name ();
+	GObject *password_check;
+	GtkWidget *password_entry;
+
+	builder = rb_builder_load_plugin_file (G_OBJECT (bplugin), "daap-prefs-gtk4.ui", NULL);
+	if (builder == NULL)
+		return NULL;
+
+	password_check = gtk_builder_get_object (builder, "daap_password_check");
+	password_entry = GTK_WIDGET (gtk_builder_get_object (builder, "daap_password_entry"));
+	g_settings_bind (settings, "enable-sharing", gtk_builder_get_object (builder, "daap_enable_check"), "active", G_SETTINGS_BIND_DEFAULT);
+	g_settings_bind (dacp, "enable-remote", gtk_builder_get_object (builder, "dacp_enable_check"), "active", G_SETTINGS_BIND_DEFAULT);
+	g_settings_bind (settings, "enable-sharing", password_check, "sensitive", G_SETTINGS_BIND_GET);
+	g_settings_bind (settings, "require-password", password_check, "active", G_SETTINGS_BIND_NO_SENSITIVITY);
+	g_settings_bind (settings, "require-password", password_entry, "sensitive", G_SETTINGS_BIND_GET | G_SETTINGS_BIND_NO_SENSITIVITY);
+
+	configure_entry (GTK_WIDGET (gtk_builder_get_object (builder, "daap_name_entry")), settings, "share-name", share_name);
+	configure_entry (password_entry, settings, "share-password", "");
+	g_signal_connect (gtk_builder_get_object (builder, "forget_remotes_button"),
+			  "clicked", G_CALLBACK (forget_remotes_button_toggled_cb), NULL);
+
+	return GTK_WIDGET (g_object_ref (gtk_builder_get_object (builder, "daap_vbox")));
+}
+#endif
+
+static void
+configurable_iface_init (PluginConfigurableInterface *iface)
 {
 	iface->create_configure_widget = impl_create_configure_widget;
 }
@@ -900,6 +973,6 @@ peas_register_types (PeasObjectModule *module)
 						    PEAS_TYPE_ACTIVATABLE,
 						    RB_TYPE_DAAP_PLUGIN);
 	peas_object_module_register_extension_type (module,
-						    PEAS_GTK_TYPE_CONFIGURABLE,
+						    PLUGIN_CONFIGURABLE_TYPE,
 						    RB_TYPE_DAAP_PLUGIN);
 }

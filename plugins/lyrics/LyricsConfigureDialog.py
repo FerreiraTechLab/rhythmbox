@@ -30,12 +30,12 @@ from LyricsSites import lyrics_sites
 from os import system, path
 
 import rb
-from gi.repository import RB, Gtk, Gio, GObject, PeasGtk
+from gi.repository import RB, Gtk, Gio, GLib, GObject
 
 import gettext
 gettext.install('rhythmbox', RB.locale_dir())
 
-class LyricsConfigureDialog (GObject.Object, PeasGtk.Configurable):
+class LyricsConfigureDialog (GObject.Object, rb.PluginConfigurable):
 	__gtype_name__ = 'LyricsConfigureDialog'
 	object = GObject.property(type=GObject.Object)
 
@@ -44,8 +44,7 @@ class LyricsConfigureDialog (GObject.Object, PeasGtk.Configurable):
 		self.settings = Gio.Settings.new("org.gnome.rhythmbox.plugins.lyrics")
 
 	def do_create_configure_widget(self):
-		builder = Gtk.Builder()
-		builder.add_from_file(rb.find_plugin_file(self, "lyrics-prefs.ui"))
+		builder = rb.load_plugin_preferences(self, "lyrics-prefs.ui")
 
 		self.config = builder.get_object("config")
 
@@ -68,9 +67,13 @@ class LyricsConfigureDialog (GObject.Object, PeasGtk.Configurable):
 			checkbutton.set_active(s['id'] in engines)
 			checkbutton.connect("toggled", self.set_sites)
 			self.site_checks[site_id] = checkbutton
-			site_box.pack_start(checkbutton, True, True, 0)
+			if Gtk.get_major_version() >= 4:
+				site_box.append(checkbutton)
+			else:
+				site_box.pack_start(checkbutton, True, True, 0)
 
-		site_box.show_all()
+		if Gtk.get_major_version() < 4:
+			site_box.show_all()
 
 		return self.config
 
@@ -89,32 +92,32 @@ class LyricsConfigureDialog (GObject.Object, PeasGtk.Configurable):
 
 
 	def choose_callback(self, widget):
-		def response_handler(widget, response):
-			if response == Gtk.ResponseType.OK:
-				path = self.chooser.get_filename()
-				self.chooser.destroy()
-				self.path_display.set_text(path)
-				self.settings['folder'] = path
-			else:
-				self.chooser.destroy()
+		def response_handler(chooser, response):
+			if response == Gtk.ResponseType.ACCEPT:
+				file = chooser.get_file()
+				folder = file.get_path() if file is not None else None
+				if folder is not None:
+					self.path_display.set_text(folder)
+					self.settings['folder'] = folder
+			chooser.destroy()
+			self.chooser = None
 
-		buttons = (Gtk.STOCK_CLOSE, Gtk.ResponseType.CLOSE,
-				Gtk.STOCK_OK, Gtk.ResponseType.OK)
-		self.chooser = Gtk.FileChooserDialog(title=_("Choose lyrics folder..."),
-					parent=None,
-					action=Gtk.FileChooserAction.SELECT_FOLDER,
-					buttons=buttons)
+		if Gtk.get_major_version() >= 4:
+			parent = self.config.get_root()
+		else:
+			parent = self.config.get_toplevel()
+		self.chooser = Gtk.FileChooserNative.new(_("Choose lyrics folder..."),
+					parent, Gtk.FileChooserAction.SELECT_FOLDER, _("_Select"), _("_Cancel"))
 		self.chooser.connect("response", response_handler)
 		self.chooser.set_modal(True)
-		self.chooser.set_transient_for(self.config.get_toplevel())
-		self.chooser.present()
+		self.chooser.show()
 
 	def get_prefs (self):
 		try:
 			sites = self.settings['sites']
 		except GLib.GError as e:
 			print(e)
-			engines = []
+			sites = []
 		folder = self.settings['folder']
 
 		print("lyric sites: " + str (sites))

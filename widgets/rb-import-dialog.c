@@ -106,6 +106,9 @@ struct RBImportDialogPrivate
 	guint update_status_id;
 
 	char *current_uri;
+#if GTK_MAJOR_VERSION >= 4
+	GtkFileChooserNative *folder_dialog;
+#endif
 };
 
 static guint signals[LAST_SIGNAL] = {0,};
@@ -175,7 +178,11 @@ static void
 clear_info_bar (RBImportDialog *dialog)
 {
 	if (dialog->priv->info_bar != NULL) {
+#if GTK_MAJOR_VERSION >= 4
+		gtk_grid_remove (GTK_GRID (dialog->priv->info_bar_container), dialog->priv->info_bar);
+#else
 		gtk_container_remove (GTK_CONTAINER (dialog->priv->info_bar_container), dialog->priv->info_bar);
+#endif
 		dialog->priv->info_bar = NULL;
 	}
 }
@@ -288,7 +295,11 @@ import_clicked_cb (GtkButton *button, RBImportDialog *dialog)
 	if (entries == NULL)
 		return;
 
+#if GTK_MAJOR_VERSION >= 4
+	if (!gtk_check_button_get_active (GTK_CHECK_BUTTON (dialog->priv->copy_check))) {
+#else
 	if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (dialog->priv->copy_check)) == FALSE) {
+#endif
 		dialog->priv->add_entry_list = g_list_concat (dialog->priv->add_entry_list, entries);
 
 		if (dialog->priv->add_entries_id == 0) {
@@ -360,27 +371,26 @@ static void
 device_info_bar_response_cb (GtkInfoBar *bar, gint response, RBImportDialog *dialog)
 {
 	RBSource *source;
-	const char *uri;
 
 	hide_import_job (dialog);
 	g_signal_emit (dialog, signals[CLOSED], 0);
-	uri = gtk_file_chooser_get_uri (GTK_FILE_CHOOSER (dialog->priv->file_chooser));
-	source = rb_shell_guess_source_for_uri (dialog->priv->shell, uri);
-	rb_shell_activate_source (dialog->priv->shell, source, FALSE, NULL);
+	source = rb_shell_guess_source_for_uri (dialog->priv->shell, dialog->priv->current_uri);
+	if (source != NULL)
+		rb_shell_activate_source (dialog->priv->shell, source, FALSE, NULL);
 }
 
 
 static void
-current_folder_changed_cb (GtkFileChooser *chooser, RBImportDialog *dialog)
+scan_selected_folder (RBImportDialog *dialog, const char *uri)
 {
 	GSettings *settings;
 	RBSource *source;
 	GtkWidget *label;
-	const char *uri;
 	char **locations;
 	int i;
-	
-	uri = gtk_file_chooser_get_uri (chooser);
+
+	if (uri == NULL)
+		return;
 	if (g_strcmp0 (uri, dialog->priv->current_uri) == 0)
 		return;
 	g_free (dialog->priv->current_uri);
@@ -397,7 +407,9 @@ current_folder_changed_cb (GtkFileChooser *chooser, RBImportDialog *dialog)
 		if (RB_IS_DEVICE_SOURCE (source)) {
 			char *msg;
 			char *name;
+#if GTK_MAJOR_VERSION < 4
 			GtkWidget *content;
+#endif
 
 			rhythmdb_entry_delete_by_type (dialog->priv->db, dialog->priv->entry_type);
 			rhythmdb_entry_delete_by_type (dialog->priv->db, dialog->priv->ignore_type);
@@ -412,8 +424,12 @@ current_folder_changed_cb (GtkFileChooser *chooser, RBImportDialog *dialog)
 			msg = g_strdup_printf (_("The location you have selected is on the device %s."), name);
 			label = gtk_label_new (msg);
 			g_free (msg);
+#if GTK_MAJOR_VERSION >= 4
+			gtk_info_bar_add_child (GTK_INFO_BAR (dialog->priv->info_bar), label);
+#else
 			content = gtk_info_bar_get_content_area (GTK_INFO_BAR (dialog->priv->info_bar));
 			gtk_container_add (GTK_CONTAINER (content), label);
+#endif
 
 			msg = g_strdup_printf (_("Show %s"), name);
 			gtk_info_bar_add_button (GTK_INFO_BAR (dialog->priv->info_bar), msg, GTK_RESPONSE_ACCEPT);
@@ -421,8 +437,12 @@ current_folder_changed_cb (GtkFileChooser *chooser, RBImportDialog *dialog)
 
 			g_signal_connect (dialog->priv->info_bar, "response", G_CALLBACK (device_info_bar_response_cb), dialog);
 
+#if GTK_MAJOR_VERSION >= 4
+			gtk_grid_attach (GTK_GRID (dialog->priv->info_bar_container), dialog->priv->info_bar, 0, 0, 1, 1);
+#else
 			gtk_widget_show_all (dialog->priv->info_bar);
 			gtk_container_add (GTK_CONTAINER (dialog->priv->info_bar_container), dialog->priv->info_bar);
+#endif
 			return;
 		}
 	}
@@ -443,11 +463,70 @@ current_folder_changed_cb (GtkFileChooser *chooser, RBImportDialog *dialog)
 	if (dialog->priv->import_job != NULL) {
 		/* wait for the previous job to finish up */
 		rb_debug ("need to wait for previous import job to finish");
-		g_signal_connect (dialog->priv->import_job, "complete", G_CALLBACK (start_deferred_scan), dialog);
+		g_signal_handlers_disconnect_by_func (dialog->priv->import_job, G_CALLBACK (start_deferred_scan), dialog);
+		g_signal_connect_object (dialog->priv->import_job, "complete", G_CALLBACK (start_deferred_scan), dialog, 0);
 	} else {
 		start_scanning (dialog);
 	}
 }
+
+#if GTK_MAJOR_VERSION >= 4
+static void
+set_folder_button_label (RBImportDialog *dialog, GFile *file)
+{
+	char *label = g_file_get_parse_name (file);
+
+	gtk_button_set_label (GTK_BUTTON (dialog->priv->file_chooser), label);
+	g_free (label);
+}
+
+static void
+import_folder_response (GtkNativeDialog *chooser, int response, RBImportDialog *dialog)
+{
+	if (response == GTK_RESPONSE_ACCEPT) {
+		GFile *file = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (chooser));
+
+		if (file != NULL && g_file_is_native (file)) {
+			char *uri = g_file_get_uri (file);
+
+			set_folder_button_label (dialog, file);
+			scan_selected_folder (dialog, uri);
+			g_free (uri);
+		}
+		g_clear_object (&file);
+	}
+	g_clear_object (&dialog->priv->folder_dialog);
+}
+
+static void
+import_folder_clicked (GtkButton *button, RBImportDialog *dialog)
+{
+	GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (dialog));
+	GFile *folder;
+
+	if (dialog->priv->folder_dialog != NULL)
+		return;
+
+	dialog->priv->folder_dialog = gtk_file_chooser_native_new (_("Choose a location to import"),
+		GTK_IS_WINDOW (root) ? GTK_WINDOW (root) : NULL,
+		GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, NULL, NULL);
+	gtk_native_dialog_set_modal (GTK_NATIVE_DIALOG (dialog->priv->folder_dialog), TRUE);
+	folder = g_file_new_for_uri (dialog->priv->current_uri);
+	gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (dialog->priv->folder_dialog), folder, NULL);
+	g_object_unref (folder);
+	g_signal_connect_object (dialog->priv->folder_dialog, "response", G_CALLBACK (import_folder_response), dialog, 0);
+	gtk_native_dialog_show (GTK_NATIVE_DIALOG (dialog->priv->folder_dialog));
+}
+#else
+static void
+current_folder_changed_cb (GtkFileChooser *chooser, RBImportDialog *dialog)
+{
+	char *uri = gtk_file_chooser_get_uri (chooser);
+
+	scan_selected_folder (dialog, uri);
+	g_free (uri);
+}
+#endif
 
 static gboolean
 update_status_idle (RBImportDialog *dialog)
@@ -471,8 +550,13 @@ update_status_idle (RBImportDialog *dialog)
 	text = g_strdup_printf (fmt, count);
 	gtk_button_set_label (GTK_BUTTON (dialog->priv->import_button), text);
 	/* a new child label is created each time button label is set */
+#if GTK_MAJOR_VERSION >= 4
+	gtk_label_set_attributes (GTK_LABEL (gtk_button_get_child (GTK_BUTTON (dialog->priv->import_button))),
+				  rb_text_numeric_get_pango_attr_list ());
+#else
 	gtk_label_set_attributes (GTK_LABEL (gtk_bin_get_child (GTK_BIN (dialog->priv->import_button))),
 				  rb_text_numeric_get_pango_attr_list ());
+#endif
 	g_free (text);
 
 	/* hack to get these strings marked for translation */
@@ -528,7 +612,9 @@ selection_changed_cb (RBEntryView *view, RBImportDialog *dialog)
 static void
 impl_constructed (GObject *object)
 {
+#if GTK_MAJOR_VERSION < 4
 	GtkStyleContext *context;
+#endif
 	RBImportDialog *dialog;
 	RhythmDBQuery *query;
 	GtkBuilder *builder;
@@ -556,11 +642,19 @@ impl_constructed (GObject *object)
 	rhythmdb_register_entry_type (dialog->priv->db, dialog->priv->ignore_type);
 
 
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load ("import-dialog-gtk4.ui", NULL);
+#else
 	builder = rb_builder_load ("import-dialog.ui", NULL);
+#endif
 
 	dialog->priv->import_button = GTK_WIDGET (gtk_builder_get_object (builder, "import-button"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_add_css_class (dialog->priv->import_button, "suggested-action");
+#else
 	context = gtk_widget_get_style_context (GTK_WIDGET (dialog->priv->import_button));
 	gtk_style_context_add_class (context, GTK_STYLE_CLASS_SUGGESTED_ACTION);
+#endif
 	g_signal_connect_object (dialog->priv->import_button, "clicked", G_CALLBACK (import_clicked_cb), dialog, 0);
 	gtk_widget_set_sensitive (dialog->priv->import_button, FALSE);
 
@@ -583,12 +677,24 @@ impl_constructed (GObject *object)
 	} else {
 		dialog->priv->current_uri = g_filename_to_uri (rb_music_dir (), NULL, NULL);
 	}
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GFile *folder = g_file_new_for_uri (dialog->priv->current_uri);
+
+		set_folder_button_label (dialog, folder);
+		g_object_unref (folder);
+	}
+	g_signal_connect_object (dialog->priv->file_chooser, "clicked", G_CALLBACK (import_folder_clicked), dialog, 0);
+#else
 	gtk_file_chooser_set_current_folder_uri (GTK_FILE_CHOOSER (dialog->priv->file_chooser),
 						 dialog->priv->current_uri);
+#endif
 	g_strfreev (locations);
 	g_object_unref (settings);
 
+#if GTK_MAJOR_VERSION < 4
 	g_signal_connect_object (dialog->priv->file_chooser, "selection-changed", G_CALLBACK (current_folder_changed_cb), dialog, 0);
+#endif
 
 	/* not sure why we have to set this, it should be the default */
 	gtk_widget_set_vexpand (gtk_widget_get_parent (dialog->priv->file_chooser), FALSE);
@@ -624,8 +730,13 @@ impl_constructed (GObject *object)
 			  dialog);
 	rb_entry_view_set_sorting_order (dialog->priv->entry_view, "Album", GTK_SORT_ASCENDING);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_grid_attach (GTK_GRID (gtk_builder_get_object (builder, "entry-view-container")),
+			 GTK_WIDGET (dialog->priv->entry_view), 0, 0, 1, 1);
+#else
 	gtk_container_add (GTK_CONTAINER (gtk_builder_get_object (builder, "entry-view-container")),
 			   GTK_WIDGET (dialog->priv->entry_view));
+#endif
 
 	dialog->priv->query_model = rhythmdb_query_model_new_empty (dialog->priv->db);
 	rb_entry_view_set_model (dialog->priv->entry_view, dialog->priv->query_model);
@@ -638,9 +749,13 @@ impl_constructed (GObject *object)
 	g_signal_connect (dialog->priv->query_model, "post-entry-delete", G_CALLBACK (entry_deleted_cb), dialog);
 	g_signal_connect (dialog->priv->query_model, "row-inserted", G_CALLBACK (entry_inserted_cb), dialog);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (dialog), GTK_WIDGET (gtk_builder_get_object (builder, "import-dialog")));
+#else
 	gtk_container_add (GTK_CONTAINER (dialog), GTK_WIDGET (gtk_builder_get_object (builder, "import-dialog")));
 
 	gtk_widget_show_all (GTK_WIDGET (dialog));
+#endif
 	g_object_unref (builder);
 }
 
@@ -648,6 +763,12 @@ static void
 impl_dispose (GObject *object)
 {
 	RBImportDialog *dialog = RB_IMPORT_DIALOG (object);
+#if GTK_MAJOR_VERSION >= 4
+	if (dialog->priv->folder_dialog != NULL) {
+		gtk_native_dialog_destroy (GTK_NATIVE_DIALOG (dialog->priv->folder_dialog));
+		g_clear_object (&dialog->priv->folder_dialog);
+	}
+#endif
 
 	if (dialog->priv->add_entries_id) {
 		g_source_remove (dialog->priv->add_entries_id);
@@ -759,20 +880,31 @@ rb_import_dialog_class_init (RBImportDialogClass *klass)
 
 	g_type_class_add_private (object_class, sizeof (RBImportDialogPrivate));
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_class_add_binding_signal (GTK_WIDGET_CLASS (klass), GDK_KEY_Escape, 0, "close", NULL);
+#else
 	gtk_binding_entry_add_signal (gtk_binding_set_by_class (klass),
 				      GDK_KEY_Escape,
 				      0,
 				      "close",
 				      0);
+#endif
 }
 
 void
 rb_import_dialog_reset (RBImportDialog *dialog)
 {
+#if GTK_MAJOR_VERSION >= 4
+	char *uri = g_steal_pointer (&dialog->priv->current_uri);
+
+	scan_selected_folder (dialog, uri);
+	g_free (uri);
+#else
 	g_free (dialog->priv->current_uri);
 	dialog->priv->current_uri = NULL;
 
 	current_folder_changed_cb (GTK_FILE_CHOOSER (dialog->priv->file_chooser), dialog);
+#endif
 }
 
 GtkWidget *

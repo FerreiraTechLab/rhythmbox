@@ -93,6 +93,7 @@
 #include "rhythmdb-query-model.h"
 #include "rb-cell-renderer-pixbuf.h"
 #include "rb-cell-renderer-rating.h"
+#include "rb-rating-helper.h"
 #include "rb-shell-player.h"
 #include "rb-cut-and-paste-code.h"
 #include "nautilus-floating-bar.h"
@@ -1578,12 +1579,7 @@ rb_entry_view_append_column (RBEntryView *view,
 		propid = RHYTHMDB_PROP_RATING;
 		sort_func = (GCompareDataFunc) rhythmdb_query_model_double_ceiling_sort_func;
 
-#if GTK_MAJOR_VERSION >= 4
-		column_width = 16;
-#else
-		gtk_icon_size_lookup (GTK_ICON_SIZE_MENU, &column_width, NULL);
-#endif
-		column_width = column_width * 5 + 5;
+		column_width = rb_rating_get_icon_size () * RB_RATING_MAX_SCORE + 5;
 		resizable = FALSE;
 		title = _("Rating");
 		key = "Rating";

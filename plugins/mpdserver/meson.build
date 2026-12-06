@@ -14,5 +14,5 @@ mpdserver_plugin_descriptor = custom_target('mpdserver-plugin-descriptor',
   install: true,
   install_dir: mpdserver_plugin_dir)
 
-install_data('mpdserver-config.ui',
+install_data('mpdserver-config.ui', 'mpdserver-config-gtk4.ui',
   install_dir: mpdserver_plugin_data_dir)

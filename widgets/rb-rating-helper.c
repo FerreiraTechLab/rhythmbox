@@ -67,6 +67,7 @@ rb_rating_pixbufs_free (RBRatingPixbufs *pixbufs)
 		g_object_unref (pixbufs->pix_dot);
 	if (pixbufs->pix_blank != NULL)
 		g_object_unref (pixbufs->pix_blank);
+	g_free (pixbufs);
 }
 
 /**
@@ -89,6 +90,44 @@ rb_rating_install_rating_property (GObjectClass *klass, gulong prop)
 
 }
 
+int
+rb_rating_get_icon_size (void)
+{
+#if GTK_MAJOR_VERSION >= 4
+	return 16;
+#else
+	int size;
+
+	gtk_icon_size_lookup (GTK_ICON_SIZE_MENU, &size, NULL);
+	return size;
+#endif
+}
+
+static GdkPixbuf *
+load_rating_icon (GtkIconTheme *theme, const char *icon_name, int size)
+{
+#if GTK_MAJOR_VERSION >= 4
+	g_autoptr(GtkIconPaintable) icon = NULL;
+	g_autoptr(GFileInputStream) stream = NULL;
+	g_autoptr(GFile) file = NULL;
+
+	if (!gtk_icon_theme_has_icon (theme, icon_name))
+		return NULL;
+	icon = gtk_icon_theme_lookup_icon (theme, icon_name, NULL, size, 1,
+					  GTK_TEXT_DIR_NONE, 0);
+	file = gtk_icon_paintable_get_file (icon);
+	if (file == NULL)
+		return NULL;
+	stream = g_file_read (file, NULL, NULL);
+	if (stream == NULL)
+		return NULL;
+	return gdk_pixbuf_new_from_stream_at_scale (G_INPUT_STREAM (stream),
+						   size, size, TRUE, NULL, NULL);
+#else
+	return gtk_icon_theme_load_icon (theme, icon_name, size, 0, NULL);
+#endif
+}
+
 /**
  * rb_rating_pixbufs_load:
  *
@@ -103,31 +142,22 @@ rb_rating_pixbufs_load (void)
 {
 	RBRatingPixbufs *pixbufs;
 	GtkIconTheme *theme;
-	gint width;
+	int size = rb_rating_get_icon_size ();
 
 	pixbufs = g_new0 (RBRatingPixbufs, 1);
 	if (pixbufs == NULL) {
 		return NULL;
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	theme = gtk_icon_theme_get_for_display (gdk_display_get_default ());
+#else
 	theme = gtk_icon_theme_get_default ();
-	gtk_icon_size_lookup (GTK_ICON_SIZE_MENU, NULL, &width);
+#endif
 
-	pixbufs->pix_star = gtk_icon_theme_load_icon (theme,
-						      RB_STOCK_SET_STAR,
-						      width,
-						      0,
-						      NULL);
-	pixbufs->pix_dot = gtk_icon_theme_load_icon (theme,
-						     RB_STOCK_UNSET_STAR,
-						     width,
-						     0,
-						     NULL);
-	pixbufs->pix_blank = gtk_icon_theme_load_icon (theme,
-						       RB_STOCK_NO_STAR,
-						       width,
-						       0,
-						       NULL);
+	pixbufs->pix_star = load_rating_icon (theme, RB_STOCK_SET_STAR, size);
+	pixbufs->pix_dot = load_rating_icon (theme, RB_STOCK_UNSET_STAR, size);
+	pixbufs->pix_blank = load_rating_icon (theme, RB_STOCK_NO_STAR, size);
 	if (pixbufs->pix_star != NULL &&
 	    pixbufs->pix_dot != NULL &&
 	    pixbufs->pix_blank != NULL) {
@@ -135,7 +165,6 @@ rb_rating_pixbufs_load (void)
 	}
 
 	rb_rating_pixbufs_free (pixbufs);
-	g_free (pixbufs);
 	return NULL;
 }
 
@@ -167,20 +196,24 @@ rb_rating_render_stars (GtkWidget *widget,
 			gdouble rating,
 			gboolean selected)
 {
-	int i, icon_width;
+	int i, icon_width = rb_rating_get_icon_size ();
+	GdkRGBA color;
 	gboolean rtl;
 
 	g_return_val_if_fail (widget != NULL, FALSE);
 	g_return_val_if_fail (pixbufs != NULL, FALSE);
 
 	rtl = (gtk_widget_get_direction (widget) == GTK_TEXT_DIR_RTL);
-	gtk_icon_size_lookup (GTK_ICON_SIZE_MENU, &icon_width, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_style_context_get_color (gtk_widget_get_style_context (widget), &color);
+#else
+	gtk_style_context_get_color (gtk_widget_get_style_context (widget), gtk_widget_get_state_flags (widget), &color);
+#endif
 
 	for (i = 0; i < RB_RATING_MAX_SCORE; i++) {
 		GdkPixbuf *buf;
 		gint star_offset;
 		int offset;
-		GdkRGBA color;
 
 		if (selected == TRUE) {
 			offset = 0;
@@ -199,7 +232,6 @@ rb_rating_render_stars (GtkWidget *widget,
 			return FALSE;
 		}
 
-		gtk_style_context_get_color (gtk_widget_get_style_context (widget), gtk_widget_get_state_flags (widget), &color);
 		buf = eel_create_colorized_pixbuf (buf,
 						   ((guint16)(color.red * G_MAXUINT16) + offset) >> 8,
 						   ((guint16)(color.green * G_MAXUINT16) + offset) >> 8,
@@ -242,10 +274,8 @@ rb_rating_get_rating_from_widget (GtkWidget *widget,
 				  gint widget_width,
 				  double current_rating)
 {
-	int icon_width;
+	int icon_width = rb_rating_get_icon_size ();
 	double rating = -1.0;
-
-	gtk_icon_size_lookup (GTK_ICON_SIZE_MENU, &icon_width, NULL);
 
 	/* ensure the user clicks within the good cell */
 	if (widget_x >= 0 && widget_x <= widget_width) {
@@ -287,11 +317,8 @@ rb_rating_get_rating_from_widget (GtkWidget *widget,
 void
 rb_rating_set_accessible_description (GtkWidget *widget, gdouble rating)
 {
-	AtkObject *aobj;
 	int stars;
-	g_autofree gchar *adescription;
-
-	aobj = gtk_widget_get_accessible (widget);
+	g_autofree gchar *adescription = NULL;
 
 	stars = floor (rating);
 	if (stars == 0) {
@@ -300,6 +327,13 @@ rb_rating_set_accessible_description (GtkWidget *widget, gdouble rating)
 		adescription = g_strdup_printf (ngettext ("%d Star", "%d Stars", stars), stars);
 	}
 
-	atk_object_set_description (aobj, adescription);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_accessible_update_property (GTK_ACCESSIBLE (widget),
+					GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, adescription,
+					GTK_ACCESSIBLE_PROPERTY_VALUE_NOW, rating,
+					-1);
+#else
+	atk_object_set_description (gtk_widget_get_accessible (widget), adescription);
+#endif
 }
 

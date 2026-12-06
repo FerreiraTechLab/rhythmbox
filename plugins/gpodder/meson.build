@@ -16,6 +16,6 @@ gpodder_plugin_descriptor = custom_target('gpodder-plugin-descriptor',
   install: true,
   install_dir: gpodder_plugin_dir)
 
-install_data('gpodder-prefs.ui',
+install_data('gpodder-prefs.ui', 'gpodder-prefs-gtk4.ui',
   install_dir: gpodder_plugin_data_dir)
 

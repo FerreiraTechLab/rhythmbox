@@ -82,6 +82,9 @@ struct RBMissingFilesSourcePrivate
 	RhythmDB *db;
 	RBEntryView *view;
 	GMenuModel *popup;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *popover;
+#endif
 };
 
 G_DEFINE_TYPE (RBMissingFilesSource, rb_missing_files_source, RB_TYPE_SOURCE);
@@ -183,13 +186,19 @@ rb_missing_files_source_constructed (GObject *object)
 
 	rb_entry_view_set_columns_clickable (source->priv->view, TRUE);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (source), GTK_WIDGET (source->priv->view));
+#else
 	gtk_container_add (GTK_CONTAINER (source), GTK_WIDGET (source->priv->view));
+#endif
 	g_signal_connect_object (source->priv->view, "show_popup",
 				 G_CALLBACK (rb_missing_files_source_songs_show_popup_cb), source, 0);
 	g_signal_connect_object (source->priv->view, "notify::sort-order",
 				 G_CALLBACK (rb_missing_files_source_songs_sort_order_changed_cb), source, 0);
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (GTK_WIDGET (source));
+#endif
 
 	g_object_set (source, "query-model", model, NULL);
 	g_object_unref (model);
@@ -201,6 +210,11 @@ static void
 rb_missing_files_source_dispose (GObject *object)
 {
 	RBMissingFilesSource *source = RB_MISSING_FILES_SOURCE (object);
+
+#if GTK_MAJOR_VERSION >= 4
+	g_clear_pointer (&source->priv->popover, gtk_widget_unparent);
+#endif
+	g_clear_object (&source->priv->popup);
 
 	if (source->priv->db != NULL) {
 		g_object_unref (source->priv->db);
@@ -286,7 +300,9 @@ rb_missing_files_source_songs_show_popup_cb (RBEntryView *view,
 					     gboolean over_entry,
 					     RBMissingFilesSource *source)
 {
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *menu;
+#endif
 	GtkBuilder *builder;
 
 	if (over_entry == FALSE)
@@ -299,6 +315,9 @@ rb_missing_files_source_songs_show_popup_cb (RBEntryView *view,
 		g_object_unref (builder);
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	rb_widget_popup_menu (&source->priv->popover, source->priv->popup, GTK_WIDGET (view));
+#else
 	menu = gtk_menu_new_from_model (source->priv->popup);
 	gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (source), NULL);
 	gtk_menu_popup (GTK_MENU (menu),
@@ -308,6 +327,7 @@ rb_missing_files_source_songs_show_popup_cb (RBEntryView *view,
 			NULL,
 			3,
 			gtk_get_current_event_time ());
+#endif
 }
 
 static void
@@ -319,10 +339,15 @@ impl_song_properties (RBSource *asource)
 	g_return_if_fail (source->priv->view != NULL);
 
 	song_info = rb_song_info_new (asource, NULL);
-	if (song_info)
+	if (song_info) {
+#if GTK_MAJOR_VERSION >= 4
+		gtk_window_present (GTK_WINDOW (song_info));
+#else
 		gtk_widget_show_all (song_info);
-	else
+#endif
+	} else {
 		rb_debug ("failed to create dialog, or no selection!");
+	}
 }
 
 static void

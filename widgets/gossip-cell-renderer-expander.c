@@ -20,6 +20,7 @@
 
 #include <gtk/gtk.h>
 
+#if GTK_MAJOR_VERSION < 4
 #include "gossip-cell-renderer-expander.h"
 
 #define GET_PRIV(obj) (G_TYPE_INSTANCE_GET_PRIVATE ((obj), GOSSIP_TYPE_CELL_RENDERER_EXPANDER, GossipCellRendererExpanderPriv))
@@ -357,3 +358,4 @@ gossip_cell_renderer_expander_activate (GtkCellRenderer      *cell,
 
 	return TRUE;
 }
+#endif

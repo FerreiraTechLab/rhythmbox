@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkBox" id="sync-dialog">
+    <property name="orientation">vertical</property>
+    <child>
+      <object class="GtkFrame" id="frame4">
+        <property name="vexpand">1</property>
+        <property name="child">
+          <object class="GtkBox" id="vbox4">
+            <property name="orientation">vertical</property>
+            <child>
+              <object class="GtkScrolledWindow" id="sync-settings-ui-container">
+                <property name="vexpand">1</property>
+                <property name="focusable">1</property>
+                <child>
+                  <placeholder />
+                </child>
+              </object>
+            </child>
+            <property name="margin-start">12</property>
+            <property name="margin-end">12</property>
+            <property name="margin-top">12</property>
+            <property name="margin-bottom">12</property>
+          </object>
+        </property>
+        <child type="label">
+          <object class="GtkLabel" id="label-frame-sync">
+            <property name="label" translatable="1">Sync Preferences</property>
+            <attributes>
+              <attribute name="weight" value="bold" />
+            </attributes>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkFrame" id="frame7">
+        <child>
+          <object class="GtkBox" id="sync-state-ui-container">
+            <child>
+              <placeholder />
+            </child>
+            <property name="margin-start">12</property>
+          </object>
+        </child>
+        <child type="label">
+          <object class="GtkLabel" id="label1">
+            <property name="label" translatable="1">Sync Preview</property>
+            <attributes>
+              <attribute name="weight" value="bold" />
+            </attributes>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="sync-dialog-message">
+        <child>
+          <object class="GtkImage" id="error-image">
+            <property name="margin_start">6</property>
+            <property name="margin_end">6</property>
+            <property name="pixel_size">64</property>
+            <property name="icon_name">dialog-error</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="sync-dialog-reason">
+            <property name="hexpand">1</property>
+            <property name="xalign">0</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <property name="margin-start">12</property>
+    <property name="margin-end">12</property>
+    <property name="margin-top">12</property>
+    <property name="margin-bottom">12</property>
+  </object>
+</interface>

@@ -34,7 +34,7 @@ import re
 
 import rb
 from gi.repository import RB
-from gi.repository import GObject, Gtk, Gio, Peas, PeasGtk
+from gi.repository import GObject, Gtk, Gio, Peas
 
 from MagnatuneSource import MagnatuneSource
 import MagnatuneAccount
@@ -144,7 +144,7 @@ class Magnatune(GObject.GObject, Peas.Activatable):
 
 
 
-class MagnatuneConfig(GObject.GObject, PeasGtk.Configurable):
+class MagnatuneConfig(GObject.GObject, rb.PluginConfigurable):
 	__gtype_name__ = 'MagnatuneConfig'
 	object = GObject.property(type=GObject.GObject)
 
@@ -210,8 +210,7 @@ class MagnatuneConfig(GObject.GObject, PeasGtk.Configurable):
 			"rb_magnatune_radio_account_toggled_cb" : account_type_toggled
 		}
 
-		builder = Gtk.Builder()
-		builder.add_from_file(rb.find_plugin_file(self, "magnatune-prefs.ui"))
+		builder = rb.load_plugin_preferences(self, "magnatune-prefs.ui")
 
 		dialog = builder.get_object('magnatune_vbox')
 
@@ -221,9 +220,13 @@ class MagnatuneConfig(GObject.GObject, PeasGtk.Configurable):
 
 		builder.get_object("audio_combobox").set_active(self.format_list.index(self.settings['format']))
 
-		builder.connect_signals(self.configure_callback_dic)
-		builder.get_object("username_entry").connect("focus-out-event", account_details_changed)
-		builder.get_object("password_entry").connect("focus-out-event", account_details_changed)
-
 		fill_account_details()
+		if Gtk.get_major_version() >= 4:
+			builder.get_object("audio_combobox").connect("changed", format_selection_changed)
+			for name in ("no_account_radio", "stream_account_radio", "download_account_radio"):
+				builder.get_object(name).connect("toggled", account_type_toggled)
+		else:
+			builder.connect_signals(self.configure_callback_dic)
+		rb.connect_entry_focus_leave(builder.get_object("username_entry"), account_details_changed)
+		rb.connect_entry_focus_leave(builder.get_object("password_entry"), account_details_changed)
 		return dialog

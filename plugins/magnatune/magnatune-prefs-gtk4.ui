@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkListStore" id="model1">
+    <columns>
+      <column type="gchararray" />
+    </columns>
+    <data>
+      <row>
+        <col id="0" translatable="yes">January (01)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">February (02)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">March (03)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">April (04)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">May (05)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">June (06)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">July (07)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">August (08)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">September (09)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">October (10)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">November (11)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">December (12)</col>
+      </row>
+    </data>
+  </object>
+  <object class="GtkListStore" id="model2">
+    <columns>
+      <column type="gchararray" />
+    </columns>
+    <data>
+      <row>
+        <col id="0" translatable="yes">$5 US</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$6 US</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$7 US</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$8 US (typical)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$9 US</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$10 US (better than average)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$11 US</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$12 US (generous)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$13 US</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$14 US</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$15 US (VERY generous!)</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$16 US</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$17 US</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">$18 US (We love you!)</col>
+      </row>
+    </data>
+  </object>
+  <object class="GtkListStore" id="model3">
+    <columns>
+      <column type="gchararray" />
+    </columns>
+    <data>
+      <row>
+        <col id="0" translatable="yes">Ogg Vorbis</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">FLAC</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">WAV</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">VBR MP3</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">128K MP3</col>
+      </row>
+    </data>
+  </object>
+  <object class="GtkBox" id="magnatune_vbox">
+    <property name="margin-start">5</property>
+    <property name="margin-end">5</property>
+    <property name="margin-top">5</property>
+    <property name="margin-bottom">5</property>
+    <property name="orientation">vertical</property>
+    <property name="spacing">18</property>
+    <child>
+      <object class="GtkImage" id="image1">
+        <property name="vexpand">1</property>
+        <property name="file">magnatune_logo_color_small.png</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="account_details_box">
+        <property name="valign">center</property>
+        <property name="orientation">vertical</property>
+        <property name="spacing">6</property>
+        <child>
+          <object class="GtkLabel" id="magnatune_label">
+            <property name="valign">center</property>
+            <property name="label" translatable="1">Magnatune Information</property>
+            <property name="xalign">0</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="vbox1">
+            <property name="vexpand">1</property>
+            <property name="orientation">vertical</property>
+            <child>
+              <object class="GtkCheckButton" id="no_account_radio">
+                <property name="vexpand">1</property>
+                <property name="label" translatable="1">I don't have a Magnatune account</property>
+                <property name="focusable">1</property>
+                <property name="active">1</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkCheckButton" id="stream_account_radio">
+                <property name="vexpand">1</property>
+                <property name="label" translatable="1">I have a streaming account</property>
+                <property name="focusable">1</property>
+                <property name="group">no_account_radio</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkCheckButton" id="download_account_radio">
+                <property name="vexpand">1</property>
+                <property name="label" translatable="1">I have a download account</property>
+                <property name="focusable">1</property>
+                <property name="group">no_account_radio</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkGrid" id="table1">
+                <property name="vexpand">1</property>
+                <property name="visible">True</property>
+                <child>
+                  <object class="GtkLabel" id="username_label">
+                    <property name="label" translatable="1">Username:</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="password_label">
+                    <property name="label" translatable="1">Password:</property>
+                    <layout>
+                      <property name="column">0</property>
+                      <property name="row">1</property>
+                    </layout>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkEntry" id="username_entry">
+                    <property name="focusable">1</property>
+                    <property name="invisible-char">●</property>
+                    <layout>
+                      <property name="column">1</property>
+                      <property name="row">0</property>
+                    </layout>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkEntry" id="password_entry">
+                    <property name="focusable">1</property>
+                    <property name="visibility">0</property>
+                    <property name="invisible-char">●</property>
+                    <layout>
+                      <property name="column">1</property>
+                      <property name="row">1</property>
+                    </layout>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="hbox21">
+        <property name="vexpand">1</property>
+        <child>
+          <object class="GtkLabel" id="audio_label">
+            <property name="halign">center</property>
+            <property name="margin-start">8</property>
+            <property name="margin-end">8</property>
+            <property name="label" translatable="1">Preferred audio _format:</property>
+            <property name="use-underline">1</property>
+            <property name="mnemonic-widget">audio_combobox</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkComboBox" id="audio_combobox">
+            <property name="model">model3</property>
+            <child>
+              <object class="GtkCellRendererText" id="renderer3" />
+              <attributes>
+                <attribute name="text">0</attribute>
+              </attributes>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="vbox14">
+        <property name="vexpand">1</property>
+        <property name="orientation">vertical</property>
+        <child>
+          <object class="GtkBox" id="hbox23">
+            <property name="vexpand">1</property>
+            <child>
+              <object class="GtkLabel" id="label57">
+                <property name="halign">center</property>
+                <property name="label" translatable="1">Get an account at </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLinkButton" id="href1">
+                <property name="halign">center</property>
+                <property name="label" translatable="1">http://magnatune.com/compare_plans</property>
+                <property name="focusable">1</property>
+                <property name="receives-default">1</property>
+                <property name="uri">http://magnatune.com/compare_plans?referal_id=rhythmbox</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="hbox15">
+            <property name="vexpand">1</property>
+            <child>
+              <object class="GtkLabel" id="label21">
+                <property name="halign">center</property>
+                <property name="label" translatable="1">Find out about Magnatune at </property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">magnatune_link</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLinkButton" id="magnatune_link">
+                <property name="halign">center</property>
+                <property name="label" translatable="1">http://www.magnatune.com/info/</property>
+                <property name="focusable">1</property>
+                <property name="receives-default">1</property>
+                <property name="uri">http://www.magnatune.com/info/</property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>

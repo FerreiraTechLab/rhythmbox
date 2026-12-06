@@ -401,7 +401,11 @@ new_station_location_added (RBURIDialog *dialog, const char *frequency,
 static void
 new_station_response_cb (GtkDialog *dialog, int response, gpointer meh)
 {
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 }
 
 static void
@@ -416,7 +420,11 @@ new_station_action_cb (GSimpleAction *action, GVariant *parameter, gpointer data
 				 G_CALLBACK (new_station_location_added),
 				 source, 0);
 	g_signal_connect (dialog, "response", G_CALLBACK (new_station_response_cb), NULL);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_present (GTK_WINDOW (dialog));
+#else
 	gtk_widget_show_all (dialog);
+#endif
 }
 
 static void

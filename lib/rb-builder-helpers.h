@@ -41,6 +41,10 @@ gboolean rb_combo_box_hyphen_separator_func (GtkTreeModel *model,
 					     GtkTreeIter *iter,
 					     gpointer data);
 
+#if GTK_MAJOR_VERSION >= 4
+void rb_widget_popup_menu (GtkWidget **popover, GMenuModel *menu, GtkWidget *anchor);
+#endif
+
 G_END_DECLS
 
 #endif /* __RB_BUILDER_HELPERS_H */

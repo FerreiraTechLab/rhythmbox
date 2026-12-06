@@ -35,6 +35,8 @@ typedef struct _RBRatingPixbufs RBRatingPixbufs;
 /* Number of stars */
 #define RB_RATING_MAX_SCORE 5
 
+int      rb_rating_get_icon_size (void);
+
 gboolean rb_rating_render_stars (GtkWidget *widget, cairo_t *cr,
 				 RBRatingPixbufs *pixbufs,
 				 int x, int y,

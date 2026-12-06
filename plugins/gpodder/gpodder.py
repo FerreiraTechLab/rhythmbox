@@ -25,7 +25,7 @@
 
 import rb
 import gi
-from gi.repository import Gio, GLib, GObject, Gtk, Peas, PeasGtk
+from gi.repository import Gio, GLib, GObject, Gtk, Peas
 from gi.repository import RB
 import sys
 import json
@@ -617,10 +617,13 @@ class GPodderPlugin (GObject.Object, Peas.Activatable):
 		config = GPodderConfig()
 		config.plugin_info = self.plugin_info
 		settings = config.create_configure_widget()
-		content.pack_start(settings, True, True, 0)
-
-		dialog.show_all()
 		dialog.connect("response", self.sync_prefs_destroy)
+		if Gtk.get_major_version() >= 4:
+			content.append(settings)
+			dialog.present()
+		else:
+			content.pack_start(settings, True, True, 0)
+			dialog.show_all()
 
 	def sync_now_action (self, action, parameter, data):
 		global gpodder_sync
@@ -634,7 +637,7 @@ class GPodderPlugin (GObject.Object, Peas.Activatable):
 		# disconnect stuff
 
 
-class GPodderConfig(GObject.Object, PeasGtk.Configurable):
+class GPodderConfig(GObject.Object, rb.PluginConfigurable):
 	__gtype_name__ = 'GPodderConfig'
 	object = GObject.property(type=GObject.GObject)
 
@@ -677,7 +680,7 @@ class GPodderConfig(GObject.Object, PeasGtk.Configurable):
 		gpodder_sync.set_account(nu, np)
 
 		if gpodder_sync.add_all_feeds():
-			for row in self.feed_model:
+			for row in gpodder_sync.handler.feed_model:
 				(entry, path) = list(row)
 				gpodder_sync.add_subscription_update(True, get_feed_sync_url(entry))
 
@@ -691,13 +694,12 @@ class GPodderConfig(GObject.Object, PeasGtk.Configurable):
 
 	def do_create_configure_widget(self):
 		global gpodder_sync
-		gpodder_sync.connect("notify::login-status", self.login_status_changed)
-
-		ui_file = rb.find_plugin_file(self, "gpodder-prefs.ui")
-		self.builder = Gtk.Builder()
-		self.builder.add_from_file(ui_file)
+		self.builder = rb.load_plugin_preferences(self, "gpodder-prefs.ui")
 
 		content = self.builder.get_object("gpodder-account-prefs")
+		sync = gpodder_sync
+		handler = sync.connect("notify::login-status", self.login_status_changed)
+		content.connect("unrealize", lambda widget: sync.disconnect(handler))
 
 		self.settings.connect('changed', self.settings_changed)
 
@@ -707,10 +709,10 @@ class GPodderConfig(GObject.Object, PeasGtk.Configurable):
 		self.login_status_changed(None, None)
 
 		(username, password) = load_account()
-		self.builder.get_object('username_entry').set_text(username)
-		self.builder.get_object('password_entry').set_text(password)
-		self.builder.get_object('username_entry').connect('focus-out-event', self.account_details_changed)
-		self.builder.get_object('password_entry').connect('focus-out-event', self.account_details_changed)
+		self.builder.get_object('username_entry').set_text(username or "")
+		self.builder.get_object('password_entry').set_text(password or "")
+		rb.connect_entry_focus_leave(self.builder.get_object('username_entry'), self.account_details_changed)
+		rb.connect_entry_focus_leave(self.builder.get_object('password_entry'), self.account_details_changed)
 
 		self.test_login_button = self.builder.get_object('test_login_button')
 		self.test_login_button.connect('clicked', self.login_clicked)

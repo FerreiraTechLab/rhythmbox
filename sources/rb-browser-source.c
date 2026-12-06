@@ -52,6 +52,7 @@
 
 #include "rhythmdb-query-model.h"
 #include "rb-property-view.h"
+#include "rb-tree-dnd.h"
 #include "rb-entry-view.h"
 #include "rb-library-browser.h"
 #include "rb-util.h"
@@ -99,12 +100,16 @@ static void default_pack_content (RBBrowserSource *source, GtkWidget *content);
 
 void rb_browser_source_browser_views_activated_cb (GtkWidget *widget,
 						 RBBrowserSource *source);
+#if GTK_MAJOR_VERSION >= 4
+static gboolean songs_view_drop_cb (GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, RBBrowserSource *source);
+#else
 static void songs_view_drag_data_received_cb (GtkWidget *widget,
 					      GdkDragContext *dc,
 					      gint x, gint y,
 					      GtkSelectionData *data,
 					      guint info, guint time,
 					      RBBrowserSource *source);
+#endif
 static void rb_browser_source_do_query (RBBrowserSource *source,
 					gboolean subset);
 static void rb_browser_source_populate (RBBrowserSource *source);
@@ -126,16 +131,23 @@ struct RBBrowserSourcePrivate
 	RBSourceSearch *default_search;
 
 	GMenu *popup;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *popover;
+#endif
 	GMenu *search_popup;
 	GAction *search_action;
 };
 
 #define RB_BROWSER_SOURCE_GET_PRIVATE(o) (G_TYPE_INSTANCE_GET_PRIVATE ((o), RB_TYPE_BROWSER_SOURCE, RBBrowserSourcePrivate))
 
+#if GTK_MAJOR_VERSION >= 4
+static const char *songs_view_drop_formats[] = { "application/x-rhythmbox-entry", "text/uri-list" };
+#else
 static const GtkTargetEntry songs_view_drag_types[] = {
 	{ "application/x-rhythmbox-entry", 0, 0 },
 	{ "text/uri-list", 0, 1 }
 };
+#endif
 
 enum
 {
@@ -211,6 +223,9 @@ rb_browser_source_dispose (GObject *object)
 	g_clear_object (&source->priv->db);
 	g_clear_object (&source->priv->cached_all_query);
 	g_clear_object (&source->priv->default_search);
+#if GTK_MAJOR_VERSION >= 4
+	g_clear_pointer (&source->priv->popover, gtk_widget_unparent);
+#endif
 	g_clear_object (&source->priv->popup);
 	g_clear_object (&source->priv->search_popup);
 	g_clear_object (&source->priv->search_action);
@@ -248,7 +263,9 @@ rb_browser_source_songs_show_popup_cb (RBEntryView *view,
 static void
 default_show_entry_popup (RBBrowserSource *source)
 {
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *menu;
+#endif
 	GMenuModel *playlist_menu;
 
 	/* update add to playlist menu links */
@@ -256,6 +273,9 @@ default_show_entry_popup (RBBrowserSource *source)
 	rb_menu_update_link (source->priv->popup, "rb-playlist-menu-link", playlist_menu);
 	g_clear_object (&playlist_menu);
 
+#if GTK_MAJOR_VERSION >= 4
+	rb_widget_popup_menu (&source->priv->popover, G_MENU_MODEL (source->priv->popup), GTK_WIDGET (source->priv->songs));
+#else
 	menu = gtk_menu_new_from_model (G_MENU_MODEL (source->priv->popup));
 	gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (source), NULL);
 	gtk_menu_popup (GTK_MENU (menu),
@@ -265,6 +285,7 @@ default_show_entry_popup (RBBrowserSource *source)
 			NULL,
 			3,
 			gtk_get_current_event_time ());
+#endif
 }
 
 static void
@@ -338,12 +359,18 @@ rb_browser_source_constructed (GObject *object)
 	paned = gtk_paned_new (GTK_ORIENTATION_VERTICAL);
 
 	source->priv->browser = rb_library_browser_new (source->priv->db, entry_type);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_paned_set_start_child (GTK_PANED (paned), GTK_WIDGET (source->priv->browser));
+	gtk_paned_set_resize_start_child (GTK_PANED (paned), FALSE);
+	gtk_paned_set_shrink_start_child (GTK_PANED (paned), FALSE);
+#else
 	gtk_widget_set_no_show_all (GTK_WIDGET (source->priv->browser), TRUE);
 	gtk_paned_pack1 (GTK_PANED (paned), GTK_WIDGET (source->priv->browser), TRUE, FALSE);
 	gtk_container_child_set (GTK_CONTAINER (paned),
 				 GTK_WIDGET (source->priv->browser),
 				 "resize", FALSE,
 				 NULL);
+#endif
 	g_signal_connect_object (G_OBJECT (source->priv->browser), "notify::output-model",
 				 G_CALLBACK (rb_browser_source_browser_changed_cb),
 				 source, 0);
@@ -380,6 +407,14 @@ rb_browser_source_constructed (GObject *object)
 				 TRUE);
 
 	if (rb_browser_source_has_drop_support (source)) {
+#if GTK_MAJOR_VERSION >= 4
+		GdkContentFormats *formats = gdk_content_formats_new (songs_view_drop_formats,
+								      G_N_ELEMENTS (songs_view_drop_formats));
+		GtkDropTargetAsync *target = gtk_drop_target_async_new (formats, GDK_ACTION_COPY | GDK_ACTION_LINK);
+
+		g_signal_connect_object (target, "drop", G_CALLBACK (songs_view_drop_cb), source, 0);
+		gtk_widget_add_controller (GTK_WIDGET (source->priv->songs), GTK_EVENT_CONTROLLER (target));
+#else
 		gtk_drag_dest_set (GTK_WIDGET (source->priv->songs),
 				   GTK_DEST_DEFAULT_ALL,
 				   songs_view_drag_types, G_N_ELEMENTS (songs_view_drag_types),
@@ -394,9 +429,16 @@ rb_browser_source_constructed (GObject *object)
 					 "drag_data_received",
 					 G_CALLBACK (songs_view_drag_data_received_cb),
 					 source, 0);
+#endif
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_paned_set_end_child (GTK_PANED (paned), GTK_WIDGET (source->priv->songs));
+	gtk_paned_set_resize_end_child (GTK_PANED (paned), TRUE);
+	gtk_paned_set_shrink_end_child (GTK_PANED (paned), FALSE);
+#else
 	gtk_paned_pack2 (GTK_PANED (paned), GTK_WIDGET (source->priv->songs), TRUE, FALSE);
+#endif
 
 	/* set up toolbar */
 #if GTK_MAJOR_VERSION >= 4
@@ -418,7 +460,9 @@ rb_browser_source_constructed (GObject *object)
 	klass = RB_BROWSER_SOURCE_GET_CLASS (source);
 	klass->pack_content (source, content);
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (GTK_WIDGET (source));
+#endif
 
 	/* use a throwaway model until the real one is ready */
 	rb_library_browser_set_model (source->priv->browser,
@@ -680,7 +724,11 @@ impl_song_properties (RBSource *asource)
         g_return_if_fail (song_info != NULL);
 
  	if (song_info)
- 		gtk_widget_show_all (song_info);
+#if GTK_MAJOR_VERSION >= 4
+		gtk_window_present (GTK_WINDOW (song_info));
+#else
+		gtk_widget_show_all (song_info);
+#endif
  	else
 		rb_debug ("failed to create dialog, or no selection!");
 }
@@ -702,6 +750,36 @@ rb_browser_source_has_drop_support (RBBrowserSource *source)
 	return klass->has_drop_support (source);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+songs_view_drop_text (const char *format, const char *text, gpointer data)
+{
+	RBDisplayPageDrop payload = { format, text };
+
+	return rb_display_page_receive_drag (RB_DISPLAY_PAGE (data), &payload);
+}
+
+static gboolean
+songs_view_drop_cb (GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, RBBrowserSource *source)
+{
+	GdkContentFormats *formats = gdk_drop_get_formats (drop);
+	GdkDragAction actions = gdk_drop_get_actions (drop);
+	GdkDragAction action = actions & GDK_ACTION_COPY ? GDK_ACTION_COPY : actions & GDK_ACTION_LINK;
+	guint i;
+
+	if (action == 0)
+		return FALSE;
+
+	for (i = 0; i < G_N_ELEMENTS (songs_view_drop_formats); i++) {
+		if (gdk_content_formats_contain_mime_type (formats, songs_view_drop_formats[i])) {
+			rb_tree_dnd_read_text (drop, songs_view_drop_formats[i], action, songs_view_drop_text,
+					       g_object_ref (source), g_object_unref);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+#else
 static void
 songs_view_drag_data_received_cb (GtkWidget *widget,
 				  GdkDragContext *dc,
@@ -713,6 +791,8 @@ songs_view_drag_data_received_cb (GtkWidget *widget,
 	rb_debug ("data dropped on the library source song view");
 	rb_display_page_receive_drag (RB_DISPLAY_PAGE (source), selection_data);
 }
+
+#endif
 
 static void
 rb_browser_source_browser_changed_cb (RBLibraryBrowser *browser,
@@ -813,5 +893,9 @@ rb_browser_source_do_query (RBBrowserSource *source, gboolean subset)
 static void
 default_pack_content (RBBrowserSource *source, GtkWidget *content)
 {
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (source), content);
+#else
 	gtk_container_add (GTK_CONTAINER (source), content);
+#endif
 }

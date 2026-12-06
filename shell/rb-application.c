@@ -212,15 +212,33 @@ about_action_cb (GSimpleAction *action, GVariant *parameters, gpointer user_data
 	g_object_unref (window);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+help_opened_cb (GObject *object, GAsyncResult *result, gpointer data)
+{
+	GError *error = NULL;
+
+	if (!gtk_show_uri_full_finish (GTK_WINDOW (object), result, &error)) {
+		rb_error_dialog (NULL, _("Couldn't display help"), "%s", error->message);
+		g_error_free (error);
+	}
+}
+#endif
+
 static void
 help_action_cb (GSimpleAction *action, GVariant *parameters, gpointer user_data)
 {
 	RBApplication *app = RB_APPLICATION (user_data);
+#if GTK_MAJOR_VERSION < 4
 	GError *error = NULL;
+#endif
 	GtkWindow *window;
 
 	g_object_get (app->priv->shell, "window", &window, NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_show_uri_full (window, "help:rhythmbox", GDK_CURRENT_TIME, NULL, help_opened_cb, NULL);
+#else
 	gtk_show_uri (gtk_widget_get_screen (GTK_WIDGET (window)),
 		      "help:rhythmbox",
 		      gtk_get_current_event_time (),
@@ -231,6 +249,7 @@ help_action_cb (GSimpleAction *action, GVariant *parameters, gpointer user_data)
 				 "%s", error->message);
 		g_error_free (error);
 	}
+#endif
 
 	g_object_unref (window);
 }
@@ -239,7 +258,11 @@ static void
 impl_activate (GApplication *app)
 {
 	RBApplication *rb = RB_APPLICATION (app);
+#if GTK_MAJOR_VERSION >= 4
+	rb_shell_present (rb->priv->shell, GDK_CURRENT_TIME, NULL);
+#else
 	rb_shell_present (rb->priv->shell, gtk_get_current_event_time (), NULL);
+#endif
 }
 
 static void
@@ -325,9 +348,14 @@ impl_startup (GApplication *app)
 	/* Use our own css provider */
 	provider = gtk_css_provider_new ();
 	gtk_css_provider_load_from_resource (provider, "/org/gnome/Rhythmbox/ui/style.css");
+#if GTK_MAJOR_VERSION >= 4
+	gtk_style_context_add_provider_for_display (gdk_display_get_default (), GTK_STYLE_PROVIDER (provider), 600);
+#else
 	gtk_style_context_add_provider_for_screen (gdk_screen_get_default(),
 						  GTK_STYLE_PROVIDER (provider),
 						  600);
+#endif
+	g_object_unref (provider);
 
 	rb->priv->shell = RB_SHELL (g_object_new (RB_TYPE_SHELL,
 				    "application", rb,
@@ -562,7 +590,9 @@ rb_application_run (RBApplication *app, int argc, char **argv)
 	context = g_option_context_new (NULL);
 	g_option_context_add_main_entries (context, options, GETTEXT_PACKAGE);
 	g_option_context_add_group (context, gst_init_get_option_group ());
+#if GTK_MAJOR_VERSION < 4
 	g_option_context_add_group (context, gtk_get_option_group (TRUE));
+#endif
 
 	nargc = argc;
 	nargv = argv;
@@ -891,7 +921,11 @@ rb_application_add_accelerator (RBApplication *app, const char *accel, const cha
  * Return value: %TRUE if an accelerator was activated
  */
 gboolean
+#if GTK_MAJOR_VERSION >= 4
+rb_application_activate_key (RBApplication *app, guint keyval, GdkModifierType modifiers)
+#else
 rb_application_activate_key (RBApplication *app, GdkEventKey *event)
+#endif
 {
 	GList *l;
 	GtkWidget *window;
@@ -901,13 +935,24 @@ rb_application_activate_key (RBApplication *app, GdkEventKey *event)
 
 	g_object_get (app->priv->shell, "window", &window, NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	event_keyval = gdk_keyval_to_lower (keyval);
+	event_mods = gtk_accelerator_get_default_mod_mask () & modifiers;
+#else
 	event_keyval = gdk_keyval_to_lower (event->keyval);
-	event_mods = (gtk_accelerator_get_default_mod_mask () & event->state);
+	event_mods = gtk_accelerator_get_default_mod_mask () & event->state;
+#endif
 
 	for (l = app->priv->accelerators; l != NULL; l = l->next) {
 		RBApplicationAccel *accel = l->data;
 		if (accel->keyval == event_keyval &&
 		    accel->mods == event_mods) {
+#if GTK_MAJOR_VERSION >= 4
+			char *name = g_strconcat (accel->prefix, ".", accel->action, NULL);
+
+			ret = gtk_widget_activate_action_variant (window, name, accel->parameter);
+			g_free (name);
+#else
 			GActionGroup *group;
 
 			group = gtk_widget_get_action_group (window, accel->prefix);
@@ -918,6 +963,7 @@ rb_application_activate_key (RBApplication *app, GdkEventKey *event)
 							accel->action,
 							accel->parameter);
 			ret = TRUE;
+#endif
 			break;
 		}
 	}

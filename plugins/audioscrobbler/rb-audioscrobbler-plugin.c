@@ -33,13 +33,12 @@
 #include <glib.h>
 #include <glib-object.h>
 
-#include <libpeas-gtk/peas-gtk.h>
-
 #include <lib/rb-builder-helpers.h>
 #include <lib/rb-debug.h>
 #include <lib/rb-file-helpers.h>
 #include <sources/rb-display-page-group.h>
 #include <plugins/rb-plugin-macros.h>
+#include <plugins/rb-plugin-configure-compat.h>
 #include <shell/rb-shell.h>
 
 #include "rb-audioscrobbler-account.h"
@@ -58,16 +57,12 @@ struct _RBAudioscrobblerPlugin
 {
 	PeasExtensionBase parent;
 
-	GtkWidget *config_dialog;
-
 	/* Last.fm */
 	GSettings *lastfm_settings;
-	GtkWidget *lastfm_enabled_check;
 	RBDisplayPage *lastfm_page;
 
 	/* Libre.fm */
 	GSettings *librefm_settings;
-	GtkWidget *librefm_enabled_check;
 	RBDisplayPage *librefm_page;
 };
 
@@ -78,8 +73,8 @@ struct _RBAudioscrobblerPluginClass
 
 G_MODULE_EXPORT void peas_register_types (PeasObjectModule *module);
 
-static GtkWidget *impl_create_configure_widget (PeasGtkConfigurable *bplugin);
-static void peas_gtk_configurable_iface_init (PeasGtkConfigurableInterface *iface);
+static GtkWidget *impl_create_configure_widget (PluginConfigurable *bplugin);
+static void configurable_iface_init (PluginConfigurableInterface *iface);
 
 static void lastfm_settings_changed_cb (GSettings *settings,
 					const char *key,
@@ -91,18 +86,14 @@ static void librefm_settings_changed_cb (GSettings *settings,
 RB_DEFINE_PLUGIN(RB_TYPE_AUDIOSCROBBLER_PLUGIN,
 		 RBAudioscrobblerPlugin,
 		 rb_audioscrobbler_plugin,
-		 (G_IMPLEMENT_INTERFACE_DYNAMIC (PEAS_GTK_TYPE_CONFIGURABLE,
-						peas_gtk_configurable_iface_init)))
+		 (G_IMPLEMENT_INTERFACE_DYNAMIC (PLUGIN_CONFIGURABLE_TYPE,
+						configurable_iface_init)))
 
 static void
 rb_audioscrobbler_plugin_init (RBAudioscrobblerPlugin *plugin)
 {
 	rb_debug ("RBAudioscrobblerPlugin initialising");
 
-	plugin->lastfm_settings = g_settings_new_with_path (AUDIOSCROBBLER_SETTINGS_SCHEMA,
-							    AUDIOSCROBBLER_SETTINGS_PATH "/Last.fm/");
-	plugin->librefm_settings = g_settings_new_with_path (AUDIOSCROBBLER_SETTINGS_SCHEMA,
-							     AUDIOSCROBBLER_SETTINGS_PATH "/Libre.fm/");
 }
 
 static void
@@ -116,13 +107,25 @@ impl_activate (PeasActivatable *bplugin)
 	plugin = RB_AUDIOSCROBBLER_PLUGIN (bplugin);
 
 	g_object_get (plugin, "plugin-info", &plugin_info, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	theme = gtk_icon_theme_get_for_display (gdk_display_get_default ());
+#else
 	theme = gtk_icon_theme_get_default ();
+#endif
 
 	/* installed icon dir */
 	icondir = g_build_filename (peas_plugin_info_get_data_dir (plugin_info), "icons", NULL);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_icon_theme_add_search_path (theme, icondir);
+#else
 	gtk_icon_theme_append_search_path (theme, icondir);
+#endif
 	g_free (icondir);
 
+	plugin->lastfm_settings = g_settings_new_with_path (AUDIOSCROBBLER_SETTINGS_SCHEMA,
+							    AUDIOSCROBBLER_SETTINGS_PATH "/Last.fm/");
+	plugin->librefm_settings = g_settings_new_with_path (AUDIOSCROBBLER_SETTINGS_SCHEMA,
+							     AUDIOSCROBBLER_SETTINGS_PATH "/Libre.fm/");
 	g_signal_connect_object (plugin->lastfm_settings,
 				 "changed",
 				 G_CALLBACK (lastfm_settings_changed_cb),
@@ -140,11 +143,6 @@ static void
 impl_deactivate	(PeasActivatable *bplugin)
 {
 	RBAudioscrobblerPlugin *plugin = RB_AUDIOSCROBBLER_PLUGIN (bplugin);
-
-	if (plugin->config_dialog != NULL) {
-		gtk_widget_destroy (plugin->config_dialog);
-		plugin->config_dialog = NULL;
-	}
 
 	if (plugin->lastfm_settings != NULL) {
 		g_object_unref (plugin->lastfm_settings);
@@ -170,38 +168,43 @@ impl_deactivate	(PeasActivatable *bplugin)
 }
 
 static GtkWidget *
-impl_create_configure_widget (PeasGtkConfigurable *bplugin)
+impl_create_configure_widget (PluginConfigurable *bplugin)
 {
-	RBAudioscrobblerPlugin *plugin;
+	g_autoptr(GSettings) lastfm = NULL;
+	g_autoptr(GSettings) librefm = NULL;
 	char *builderfile;
 	GtkBuilder *builder;
 	GtkWidget *widget;
 
-	plugin = RB_AUDIOSCROBBLER_PLUGIN (bplugin);
-
-	builderfile = rb_find_plugin_data_file (G_OBJECT (plugin), "audioscrobbler-preferences.ui");
+#if GTK_MAJOR_VERSION >= 4
+	builderfile = rb_find_plugin_data_file (G_OBJECT (bplugin), "audioscrobbler-preferences-gtk4.ui");
+#else
+	builderfile = rb_find_plugin_data_file (G_OBJECT (bplugin), "audioscrobbler-preferences.ui");
+#endif
 	if (builderfile == NULL) {
 		g_warning ("can't find audioscrobbler-preferences.ui");
 		return NULL;
 	}
 
-	builder = rb_builder_load (builderfile, plugin);
+	builder = rb_builder_load (builderfile, NULL);
 	g_free (builderfile);
 
 	widget = GTK_WIDGET (gtk_builder_get_object (builder, "config"));
 	g_object_ref_sink (widget);
 
-	plugin->lastfm_enabled_check = GTK_WIDGET (gtk_builder_get_object (builder, "lastfm_enabled_check"));
-	g_settings_bind (plugin->lastfm_settings, AUDIOSCROBBLER_SERVICE_ENABLED_KEY, plugin->lastfm_enabled_check, "active", G_SETTINGS_BIND_DEFAULT);
-	plugin->librefm_enabled_check = GTK_WIDGET (gtk_builder_get_object (builder, "librefm_enabled_check"));
-	g_settings_bind (plugin->librefm_settings, AUDIOSCROBBLER_SERVICE_ENABLED_KEY, plugin->librefm_enabled_check, "active", G_SETTINGS_BIND_DEFAULT);
+	lastfm = g_settings_new_with_path (AUDIOSCROBBLER_SETTINGS_SCHEMA, AUDIOSCROBBLER_SETTINGS_PATH "/Last.fm/");
+	librefm = g_settings_new_with_path (AUDIOSCROBBLER_SETTINGS_SCHEMA, AUDIOSCROBBLER_SETTINGS_PATH "/Libre.fm/");
+	g_settings_bind (lastfm, AUDIOSCROBBLER_SERVICE_ENABLED_KEY,
+			 gtk_builder_get_object (builder, "lastfm_enabled_check"), "active", G_SETTINGS_BIND_DEFAULT);
+	g_settings_bind (librefm, AUDIOSCROBBLER_SERVICE_ENABLED_KEY,
+			 gtk_builder_get_object (builder, "librefm_enabled_check"), "active", G_SETTINGS_BIND_DEFAULT);
 
 	g_object_unref (builder);
 	return widget;
 }
 
 static void
-peas_gtk_configurable_iface_init (PeasGtkConfigurableInterface *iface)
+configurable_iface_init (PluginConfigurableInterface *iface)
 {
 	iface->create_configure_widget = impl_create_configure_widget;
 }
@@ -283,6 +286,6 @@ peas_register_types (PeasObjectModule *module)
 						    PEAS_TYPE_ACTIVATABLE,
 						    RB_TYPE_AUDIOSCROBBLER_PLUGIN);
 	peas_object_module_register_extension_type (module,
-						    PEAS_GTK_TYPE_CONFIGURABLE,
+						    PLUGIN_CONFIGURABLE_TYPE,
 						    RB_TYPE_AUDIOSCROBBLER_PLUGIN);
 }

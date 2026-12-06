@@ -23,14 +23,13 @@ import rb
 from gi.repository import Gio
 from gi.repository import GObject
 from gi.repository import Gtk
-from gi.repository import PeasGtk
 
 
 def load_settings():
     return Gio.Settings.new("org.gnome.rhythmbox.plugins.listenbrainz")
 
 
-class ListenBrainzSettings(GObject.Object, PeasGtk.Configurable):
+class ListenBrainzSettings(GObject.Object, rb.PluginConfigurable):
     __gtype_name__ = 'ListenBrainzSettings'
     object = GObject.property(type=GObject.Object)
 
@@ -39,9 +38,7 @@ class ListenBrainzSettings(GObject.Object, PeasGtk.Configurable):
     def do_create_configure_widget(self):
         self.settings = load_settings()
 
-        ui_file = rb.find_plugin_file(self, "settings.ui")
-        self.builder = Gtk.Builder()
-        self.builder.add_from_file(ui_file)
+        self.builder = rb.load_plugin_preferences(self, "settings.ui")
 
         content = self.builder.get_object("listenbrainz-settings")
 

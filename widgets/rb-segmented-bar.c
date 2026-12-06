@@ -38,8 +38,14 @@
 #define MINIMUM_HEIGHT 26
 
 static void rb_segmented_bar_finalize (GObject *object);
+#if GTK_MAJOR_VERSION >= 4
+static void rb_segmented_bar_snapshot (GtkWidget *widget, GtkSnapshot *snapshot);
+static void rb_segmented_bar_measure (GtkWidget *widget, GtkOrientation orientation, int for_size,
+				      int *minimum, int *natural, int *minimum_baseline, int *natural_baseline);
+#else
 static void rb_segmented_bar_size_allocate(GtkWidget *widget,
 					   GtkAllocation *allocation);
+#endif
 static gboolean rb_segmented_bar_draw (GtkWidget *widget, cairo_t *context);
 static void rb_segmented_bar_get_property (GObject *object, guint param_id,
 					   GValue *value, GParamSpec *pspec);
@@ -57,7 +63,10 @@ static void rb_segmented_bar_get_preferred_width (GtkWidget *widget,
 
 static void compute_layout_size (RBSegmentedBar *bar);
 
+static const char *get_a11y_description (RBSegmentedBar *bar);
+#if GTK_MAJOR_VERSION < 4
 static AtkObject * rb_segmented_bar_get_accessible (GtkWidget *widget);
+#endif
 enum
 {
 	PROP_0,
@@ -142,7 +151,9 @@ rb_segmented_bar_init (RBSegmentedBar *bar)
 	priv->segment_box_size = 12;
 	priv->segment_box_spacing = 6;
 	priv->value_formatter = rb_segmented_bar_default_value_formatter;
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_set_has_window (GTK_WIDGET (bar), FALSE);
+#endif
 }
 
 static void
@@ -155,11 +166,17 @@ rb_segmented_bar_class_init (RBSegmentedBarClass *klass)
 	object_class->get_property = rb_segmented_bar_get_property;
 	object_class->set_property = rb_segmented_bar_set_property;
 
+#if GTK_MAJOR_VERSION >= 4
+	widget_class->snapshot = rb_segmented_bar_snapshot;
+	widget_class->measure = rb_segmented_bar_measure;
+	gtk_widget_class_set_accessible_role (widget_class, GTK_ACCESSIBLE_ROLE_IMG);
+#else
 	widget_class->draw = rb_segmented_bar_draw;
 	widget_class->get_preferred_height = rb_segmented_bar_get_preferred_height;
 	widget_class->get_preferred_width = rb_segmented_bar_get_preferred_width;
 	widget_class->size_allocate = rb_segmented_bar_size_allocate;
 	widget_class->get_accessible = rb_segmented_bar_get_accessible;
+#endif
 
         /**
          * RBSegmentedBar:show-reflection:
@@ -411,6 +428,39 @@ compute_layout_size (RBSegmentedBar *bar)
 	g_object_unref (G_OBJECT (layout));
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+rb_segmented_bar_measure (GtkWidget *widget, GtkOrientation orientation, int for_size,
+			  int *minimum, int *natural, int *minimum_baseline, int *natural_baseline)
+{
+	if (orientation == GTK_ORIENTATION_HORIZONTAL)
+		rb_segmented_bar_get_preferred_width (widget, minimum, natural);
+	else
+		rb_segmented_bar_get_preferred_height (widget, minimum, natural);
+
+	if (minimum_baseline != NULL)
+		*minimum_baseline = -1;
+	if (natural_baseline != NULL)
+		*natural_baseline = -1;
+}
+
+static void
+rb_segmented_bar_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
+{
+	int width = gtk_widget_get_width (widget);
+	int height = gtk_widget_get_height (widget);
+	graphene_rect_t bounds = GRAPHENE_RECT_INIT (0, 0, width, height);
+	cairo_t *cr;
+
+	if (width <= 0 || height <= 0)
+		return;
+
+	compute_layout_size (RB_SEGMENTED_BAR (widget));
+	cr = gtk_snapshot_append_cairo (snapshot, &bounds);
+	rb_segmented_bar_draw (widget, cr);
+	cairo_destroy (cr);
+}
+#else
 static void 
 rb_segmented_bar_size_allocate(GtkWidget *widget, GtkAllocation *allocation) 
 { 
@@ -440,6 +490,8 @@ rb_segmented_bar_size_allocate(GtkWidget *widget, GtkAllocation *allocation)
 }
 
 
+#endif
+
 guint rb_segmented_bar_add_segment (RBSegmentedBar *bar,
 				    const gchar *title, gdouble percent,
 				    gdouble red, gdouble green,
@@ -452,8 +504,11 @@ guint rb_segmented_bar_add_segment (RBSegmentedBar *bar,
 	priv->segments = g_list_append (priv->segments, segment);
 	index = g_list_index (priv->segments, segment);
 
-	g_free (priv->a11y_description);
-	priv->a11y_description = NULL;
+	g_clear_pointer (&priv->a11y_description, g_free);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_accessible_update_property (GTK_ACCESSIBLE (bar), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+					get_a11y_description (bar), -1);
+#endif
 
 	gtk_widget_queue_draw (GTK_WIDGET (bar));
 	gtk_widget_queue_resize (GTK_WIDGET (bar));
@@ -476,8 +531,12 @@ void rb_segmented_bar_update_segment (RBSegmentedBar *bar,
 	Segment *segment = g_list_nth_data (priv->segments, segment_index);
 	if (segment != NULL) {
 		segment->percent = percent;
-		g_free (priv->a11y_description);
-		priv->a11y_description = NULL;
+		g_clear_pointer (&priv->a11y_description, g_free);
+#if GTK_MAJOR_VERSION >= 4
+		gtk_accessible_update_property (GTK_ACCESSIBLE (bar), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+						get_a11y_description (bar), -1);
+		gtk_widget_queue_resize (GTK_WIDGET (bar));
+#endif
 
 		gtk_widget_queue_draw (GTK_WIDGET (bar));
 	}
@@ -547,17 +606,36 @@ static void rb_segmented_bar_render_segments (RBSegmentedBar *bar,
 static void hsb_from_color (Color *color, gdouble *hue,
 			    gdouble *saturation, gdouble *brightness)
 {
+#if GTK_MAJOR_VERSION >= 4
+	float h, s, v;
+
+	gtk_rgb_to_hsv (color->red, color->green, color->blue, &h, &s, &v);
+	*hue = h;
+	*saturation = s;
+	*brightness = v;
+#else
 	gtk_rgb_to_hsv (color->red, color->green, color->blue,
 			hue, saturation, brightness);
+#endif
 }
 
 static Color *color_from_hsb (gdouble hue, gdouble saturation, gdouble brightness)
 {
 	Color *color;
+#if GTK_MAJOR_VERSION >= 4
+	float red, green, blue;
+#endif
 
 	color = g_new0 (Color, 1);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_hsv_to_rgb (hue, saturation, brightness, &red, &green, &blue);
+	color->red = red;
+	color->green = green;
+	color->blue = blue;
+#else
 	gtk_hsv_to_rgb (hue, saturation, brightness,
 			&color->red, &color->green, &color->blue);
+#endif
 
 	return color;
 }
@@ -691,9 +769,13 @@ static void rb_segmented_bar_render_labels (RBSegmentedBar *bar,
 	if (priv->segments == NULL) {
 		return;
 	}
+#if GTK_MAJOR_VERSION >= 4
+	gtk_style_context_get_color (gtk_widget_get_style_context (GTK_WIDGET (bar)), &gdk_color);
+#else
 	gtk_style_context_get_color (gtk_widget_get_style_context (GTK_WIDGET (bar)),
 				     gtk_widget_get_state_flags (GTK_WIDGET (bar)),
 				     &gdk_color);
+#endif
 
 	if (gtk_widget_get_direction (GTK_WIDGET (bar)) == GTK_TEXT_DIR_RTL) {
 		ltr = FALSE;
@@ -919,6 +1001,7 @@ get_a11y_description (RBSegmentedBar *bar)
 	return priv->a11y_description;
 }
 
+#if GTK_MAJOR_VERSION < 4
 static const char *
 get_a11y_locale (RBSegmentedBar *bar)
 {
@@ -1077,3 +1160,4 @@ rb_segmented_bar_get_accessible (GtkWidget *widget)
 
 	return accessible;
 }
+#endif

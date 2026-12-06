@@ -1,0 +1,328 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkBox" id="general_vbox">
+    <property name="valign">start</property>
+    <property name="margin-start">12</property>
+    <property name="margin-end">12</property>
+    <property name="margin-top">12</property>
+    <property name="margin-bottom">12</property>
+    <property name="orientation">vertical</property>
+    <property name="spacing">18</property>
+    <child>
+      <object class="GtkBox" id="vbox14">
+        <property name="orientation">vertical</property>
+        <property name="spacing">6</property>
+        <child>
+          <object class="GtkLabel" id="browser_views_label">
+            <property name="valign">center</property>
+            <property name="xalign">0</property>
+            <property name="label" translatable="1">Browser Views</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="hbox16">
+            <property name="vexpand">1</property>
+            <child>
+              <object class="GtkLabel" id="label23">
+                <property name="halign">center</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox" id="hbox17">
+                <property name="hexpand">1</property>
+                <child>
+                  <object class="GtkLabel" id="label20">
+                    <property name="halign">center</property>
+                    <property name="margin-start">8</property>
+                    <property name="margin-end">8</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox" id="vbox15">
+                    <property name="hexpand">1</property>
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">6</property>
+                    <child>
+                      <object class="GtkCheckButton" id="library_browser_views_radio">
+                        <property name="valign">center</property>
+                        <property name="label" translatable="1">_Artists and albums</property>
+                        <property name="focusable">1</property>
+                        <property name="use-underline">1</property>
+                        <property name="active">1</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkCheckButton" id="radio2">
+                        <property name="valign">center</property>
+                        <property name="label" translatable="1">_Genres and artists</property>
+                        <property name="focusable">1</property>
+                        <property name="use-underline">1</property>
+                        <property name="group">library_browser_views_radio</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkCheckButton" id="radio3">
+                        <property name="valign">center</property>
+                        <property name="label" translatable="1">G_enres, artists and albums</property>
+                        <property name="focusable">1</property>
+                        <property name="use-underline">1</property>
+                        <property name="group">library_browser_views_radio</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="vbox2">
+        <property name="valign">center</property>
+        <property name="orientation">vertical</property>
+        <property name="spacing">6</property>
+        <child>
+          <object class="GtkBox" id="vbox12">
+            <property name="valign">center</property>
+            <property name="orientation">vertical</property>
+            <property name="spacing">6</property>
+            <child>
+              <object class="GtkLabel" id="visible_columns_label">
+                <property name="valign">center</property>
+                <property name="xalign">0</property>
+                <property name="label" translatable="1">Visible Columns</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox" id="hbox14">
+                <property name="vexpand">1</property>
+                <child>
+                  <object class="GtkLabel" id="label1">
+                    <property name="halign">center</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox" id="vbox13">
+                    <property name="hexpand">1</property>
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">6</property>
+                    <child>
+                      <object class="GtkBox" id="hbox15">
+                        <property name="valign">center</property>
+                        <child>
+                          <object class="GtkLabel" id="label21">
+                            <property name="halign">center</property>
+                            <property name="margin-start">8</property>
+                            <property name="margin-end">8</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkGrid" id="grid1">
+                            <property name="hexpand">1</property>
+                            <property name="row-spacing">6</property>
+                            <property name="column-spacing">12</property>
+                            <child>
+                              <object class="GtkCheckButton" id="track_check">
+                                <property name="label" translatable="1">Track _number</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">0</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="last_played_check">
+                                <property name="label" translatable="1">_Last played</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">0</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="artist_check">
+                                <property name="label" translatable="1">_Artist</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">1</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="composer_check">
+                                <property name="label" translatable="1">_Composer</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">2</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="album_check">
+                                <property name="label" translatable="1">A_lbum</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">3</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="year_check">
+                                <property name="label" translatable="1">_Year</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">0</property>
+                                  <property name="row">4</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="quality_check">
+                                <property name="label" translatable="1">_Quality</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">1</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="location_check">
+                                <property name="label" translatable="1">Lo_cation</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">2</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="duration_check">
+                                <property name="label" translatable="1">Ti_me</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">3</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="rating_check">
+                                <property name="label" translatable="1">_Rating</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">1</property>
+                                  <property name="row">4</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="bpm_check">
+                                <property name="label" translatable="1">_BPM</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">2</property>
+                                  <property name="row">4</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="comment_check">
+                                <property name="label" translatable="1">C_omment</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">2</property>
+                                  <property name="row">3</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="play_count_check">
+                                <property name="label" translatable="1">_Play count</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">2</property>
+                                  <property name="row">2</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="first_seen_check">
+                                <property name="label" translatable="1">Da_te added</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">2</property>
+                                  <property name="row">1</property>
+                                </layout>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkCheckButton" id="genre_check">
+                                <property name="label" translatable="1">_Genre</property>
+                                <property name="focusable">1</property>
+                                <property name="hexpand">1</property>
+                                <property name="use-underline">1</property>
+                                <layout>
+                                  <property name="column">2</property>
+                                  <property name="row">0</property>
+                                </layout>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="plugin_box">
+        <property name="vexpand">1</property>
+        <property name="orientation">vertical</property>
+        <child>
+          <placeholder />
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>

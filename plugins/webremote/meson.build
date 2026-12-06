@@ -27,5 +27,5 @@ install_data('js/webremote.js',
 install_data('webremote.html',
   install_dir: webremote_plugin_data_dir)
 
-install_data('webremote-config.ui',
+install_data('webremote-config.ui', 'webremote-config-gtk4.ui',
   install_dir: webremote_plugin_data_dir)

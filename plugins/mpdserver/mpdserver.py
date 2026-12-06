@@ -26,9 +26,8 @@
 
 import gi
 gi.require_version('Peas', '1.0')
-gi.require_version('PeasGtk', '1.0')
 gi.require_version('RB', '3.0')
-from gi.repository import GLib, GLibUnix, GObject, Gio, Peas, PeasGtk, Gtk
+from gi.repository import GLib, GLibUnix, GObject, Gio, Peas, Gtk
 from gi.repository import RB
 import rb
 
@@ -1682,12 +1681,13 @@ class MPDServerPlugin(GObject.Object, Peas.Activatable):
 		elif mode == 'all':
 			print("listening on port {}".format(port))
 			self.server.add_inet_port(port)
-			self.mdns.publish()
 		elif mode == 'address':
 			addrstr = self.settings['listen-address']
 			print("listening on {} port {}".format(addrstr, port))
 			addr = Gio.InetSocketAddress.new_from_string(addrstr, port)
 			self.server.add_address(addr, Gio.SocketType.STREAM, Gio.SocketProtocol.TCP)
+
+		if mode != 'localhost' and self.settings['publish-mdns']:
 			self.mdns.publish()
 
 		self.server.connect('incoming', self.connection_incoming_cb)
@@ -1708,6 +1708,11 @@ class MPDServerPlugin(GObject.Object, Peas.Activatable):
 			# hope nothing bad happens
 			for c in self.clients:
 				c.authenticated = False
+		elif key == 'publish-mdns' and self.server is not None:
+			if self.settings['publish-mdns'] and self.settings['listen-mode'] != 'localhost':
+				self.mdns.publish()
+			else:
+				self.mdns.unpublish()
 
 	def do_activate(self):
 		shell = self.object
@@ -1737,31 +1742,13 @@ class MPDServerPlugin(GObject.Object, Peas.Activatable):
 		self.close_clients()
 		self.stop_service()
 
-class MPDServerConfig(GObject.Object, PeasGtk.Configurable):
+class MPDServerConfig(GObject.Object, rb.PluginConfigurable):
 	__gtype_name__ = 'MPDServerConfig'
 	object = GObject.Property(type=GObject.GObject)
-
-	def get_listen_mode(self):
-		return self.listen_mode_name
-
-	def set_listen_mode(self, mode):
-		if hasattr(self, 'listen_mode_button') is False:
-			return
-
-		self.listen_mode_name = mode
-		w = self.listen_mode_button.get(mode)
-		if w is None:
-			print("unknown listen mode {} set".format(mode))
-			return
-
-		w.set_active(True)
-
-	listen_mode = GObject.Property(type=str, getter=get_listen_mode, setter=set_listen_mode)
 
 	def mpdpassword_focus_out_cb(self, widget, event):
 		pwd = widget.get_text()
 		if pwd != self.settings['mpd-password']:
-			print("changing mpd password to {}".format(pwd))
 			self.settings['mpd-password'] = pwd
 
 		return False
@@ -1775,56 +1762,53 @@ class MPDServerConfig(GObject.Object, PeasGtk.Configurable):
 		return False
 
 	def portnumber_focus_out_cb(self, widget, event):
-		port = int(widget.get_text())
-		if port != self.settings['listen-port']:
-			print("changing listen port to {}")
-			self.settings['listen-port'] = port
+		try:
+			port = int(widget.get_text())
+		except ValueError:
+			port = -1
+		if 0 <= port <= 65535:
+			if port != self.settings['listen-port']:
+				self.settings['listen-port'] = port
+		else:
+			widget.set_text(str(self.settings['listen-port']))
 
 		return False
 
 	def settings_changed_cb(self, settings, key):
 		if key == 'listen-port':
-			self.portnumber_entry.set_text(str(self.settings['listen-port']))
+			self.portnumber.set_text(str(self.settings['listen-port']))
+		elif key == 'listen-mode':
+			self.listen_mode_button[settings[key]].set_active(True)
 		elif key == 'listen-address':
-			self.listen_address_entry.set_text(self.settings['listen-address'])
+			self.listen_address.set_text(self.settings['listen-address'])
 		elif key == 'mpd-password':
-			self.mpd_password_entry.set_text(self.settings['mpd-password'])
-		elif key == 'publish-mdns':
-			if self.settings['publish-mdns']:
-				self.mdns.publish()
-			else:
-				self.mdns.unpublish()
+			self.mpd_password.set_text(self.settings['mpd-password'])
 
-	def mode_button_toggled_cb(self, widget):
-		for (n, w) in self.listen_mode_button.items():
-			if w == widget:
-				self.listen_mode_name = n
-				self.notify('listen_mode')
+	def mode_button_toggled_cb(self, widget, mode):
+		if widget.get_active() and self.settings['listen-mode'] != mode:
+			self.settings['listen-mode'] = mode
 
 	def do_create_configure_widget(self):
 		self.settings = Gio.Settings.new("org.gnome.rhythmbox.plugins.mpdserver")
-		self.settings.connect("changed", self.settings_changed_cb)
-
-		ui_file = rb.find_plugin_file(self, "mpdserver-config.ui")
-		self.builder = Gtk.Builder()
-		self.builder.add_from_file(ui_file)
+		self.builder = rb.load_plugin_preferences(self, "mpdserver-config.ui")
 
 		content = self.builder.get_object("mpdserver-config")
 
 		self.portnumber = self.builder.get_object("listen-port")
 		self.portnumber.set_text(str(self.settings['listen-port']))
-		self.portnumber.connect("focus-out-event", self.portnumber_focus_out_cb)
+		rb.connect_entry_focus_leave(self.portnumber, self.portnumber_focus_out_cb)
 
 		self.listen_mode_button = {}
 		for mode in ('localhost', 'all', 'address'):
 			b = self.builder.get_object("listen-mode-{}".format(mode))
 			self.listen_mode_button[mode] = b
-			b.connect("toggled", self.mode_button_toggled_cb)
-		self.settings.bind('listen-mode', self, 'listen_mode', 0)
+		self.listen_mode_button[self.settings['listen-mode']].set_active(True)
+		for mode, button in self.listen_mode_button.items():
+			button.connect("toggled", self.mode_button_toggled_cb, mode)
 
 		self.listen_address = self.builder.get_object("listen-address")
 		self.listen_address.set_text(self.settings['listen-address'])
-		self.listen_address.connect("focus-out-event", self.listenaddress_focus_out_cb)
+		rb.connect_entry_focus_leave(self.listen_address, self.listenaddress_focus_out_cb)
 
 		self.enable_mdns_button = self.builder.get_object("publish-mdns")
 		self.settings.bind('publish-mdns', self.enable_mdns_button, 'active', 0)
@@ -1832,7 +1816,8 @@ class MPDServerConfig(GObject.Object, PeasGtk.Configurable):
 
 		self.mpd_password = self.builder.get_object("mpd-password")
 		self.mpd_password.set_text(self.settings['mpd-password'])
-		self.mpd_password.connect("focus-out-event", self.mpdpassword_focus_out_cb)
+		rb.connect_entry_focus_leave(self.mpd_password, self.mpdpassword_focus_out_cb)
+		self.settings.connect("changed", self.settings_changed_cb)
 
 		return content
 

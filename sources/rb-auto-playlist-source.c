@@ -227,8 +227,14 @@ rb_auto_playlist_source_constructed (GObject *object)
 	priv->browser = rb_library_browser_new (rb_playlist_source_get_db (RB_PLAYLIST_SOURCE (source)),
 						entry_type);
 	g_object_unref (entry_type);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_paned_set_start_child (GTK_PANED (priv->paned), GTK_WIDGET (priv->browser));
+	gtk_paned_set_resize_start_child (GTK_PANED (priv->paned), TRUE);
+	gtk_paned_set_shrink_start_child (GTK_PANED (priv->paned), FALSE);
+#else
 	gtk_paned_pack1 (GTK_PANED (priv->paned), GTK_WIDGET (priv->browser), TRUE, FALSE);
 	gtk_widget_set_no_show_all (GTK_WIDGET (priv->browser), TRUE);
+#endif
 	g_signal_connect_object (G_OBJECT (priv->browser), "notify::output-model",
 				 G_CALLBACK (rb_auto_playlist_source_browser_changed_cb),
 				 source, 0);
@@ -281,8 +287,16 @@ rb_auto_playlist_source_constructed (GObject *object)
 
 	/* reparent the entry view */
 	g_object_ref (songs);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_remove (GTK_BOX (source), GTK_WIDGET (songs));
+	gtk_paned_set_end_child (GTK_PANED (priv->paned), GTK_WIDGET (songs));
+	gtk_paned_set_resize_end_child (GTK_PANED (priv->paned), TRUE);
+	gtk_paned_set_shrink_end_child (GTK_PANED (priv->paned), FALSE);
+	gtk_widget_set_vexpand (priv->paned, TRUE);
+#else
 	gtk_container_remove (GTK_CONTAINER (source), GTK_WIDGET (songs));
 	gtk_paned_pack2 (GTK_PANED (priv->paned), GTK_WIDGET (songs), TRUE, FALSE);
+#endif
 
 	grid = gtk_grid_new ();
 	gtk_grid_set_column_spacing (GTK_GRID (grid), 6);
@@ -290,7 +304,11 @@ rb_auto_playlist_source_constructed (GObject *object)
 	gtk_widget_set_margin_top (GTK_WIDGET (grid), 6);
 	gtk_grid_attach (GTK_GRID (grid), GTK_WIDGET (priv->toolbar), 0, 0, 1, 1);
 	gtk_grid_attach (GTK_GRID (grid), priv->paned, 0, 1, 1, 1);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (source), grid);
+#else
 	gtk_container_add (GTK_CONTAINER (source), grid);
+#endif
 
 	rb_source_bind_settings (RB_SOURCE (source), GTK_WIDGET (songs), priv->paned, GTK_WIDGET (priv->browser), TRUE);
 	g_object_unref (songs);
@@ -299,7 +317,9 @@ rb_auto_playlist_source_constructed (GObject *object)
 		      "playlist-menu", rb_application_get_shared_menu (app, "playlist-page-menu"),
 		      NULL);
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (GTK_WIDGET (source));
+#endif
 }
 
 /**

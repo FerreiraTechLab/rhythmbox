@@ -54,15 +54,22 @@ static void rb_rating_set_property (GObject *object,
 				    guint param_id,
 				    const GValue *value,
 				    GParamSpec *pspec);
+static gboolean rb_rating_set_rating_cb (RBRating *rating, gdouble score);
+static gboolean rb_rating_adjust_rating_cb (RBRating *rating, gdouble adjust);
+#if GTK_MAJOR_VERSION >= 4
+static void rb_rating_measure (GtkWidget *widget, GtkOrientation orientation, int for_size,
+			      int *minimum, int *natural, int *minimum_baseline, int *natural_baseline);
+static void rb_rating_snapshot (GtkWidget *widget, GtkSnapshot *snapshot);
+static void rb_rating_pressed_cb (GtkGestureClick *gesture, int n_press, double x, double y, RBRating *rating);
+#else
 static void rb_rating_realize (GtkWidget *widget);
 static gboolean rb_rating_draw (GtkWidget *widget, cairo_t *cr);
 static gboolean rb_rating_focus (GtkWidget *widget, GtkDirectionType direction);
-static gboolean rb_rating_set_rating_cb (RBRating *rating, gdouble score);
-static gboolean rb_rating_adjust_rating_cb (RBRating *rating, gdouble adjust);
 static gboolean rb_rating_button_press_cb (GtkWidget *widget,
 					   GdkEventButton *event);
 static void rb_rating_get_preferred_width (GtkWidget *widget, int *minimum_width, int *natural_width);
 static void rb_rating_get_preferred_height (GtkWidget *widget, int *minimum_height, int *natural_height);
+#endif
 
 struct _RBRatingPrivate
 {
@@ -101,21 +108,30 @@ static void
 rb_rating_class_init (RBRatingClass *klass)
 {
 	GObjectClass *object_class = G_OBJECT_CLASS (klass);
-	GtkWidgetClass *widget_class;
+	GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (klass);
+	const guint increase_keys[] = { GDK_KEY_equal, GDK_KEY_plus, GDK_KEY_KP_Add, GDK_KEY_Right, GDK_KEY_KP_Right };
+	const guint decrease_keys[] = { GDK_KEY_minus, GDK_KEY_KP_Subtract, GDK_KEY_Left, GDK_KEY_KP_Left };
+#if GTK_MAJOR_VERSION < 4
 	GtkBindingSet *binding_set;
-
-	widget_class = (GtkWidgetClass*) klass;
+#endif
+	guint i;
 
 	object_class->finalize = rb_rating_finalize;
 	object_class->get_property = rb_rating_get_property;
 	object_class->set_property = rb_rating_set_property;
 
+#if GTK_MAJOR_VERSION >= 4
+	widget_class->measure = rb_rating_measure;
+	widget_class->snapshot = rb_rating_snapshot;
+	gtk_widget_class_set_accessible_role (widget_class, GTK_ACCESSIBLE_ROLE_SLIDER);
+#else
 	widget_class->realize = rb_rating_realize;
 	widget_class->draw = rb_rating_draw;
 	widget_class->get_preferred_width = rb_rating_get_preferred_width;
 	widget_class->get_preferred_height = rb_rating_get_preferred_height;
 	widget_class->button_press_event = rb_rating_button_press_cb;
 	widget_class->focus = rb_rating_focus;
+#endif
 
 	klass->set_rating = rb_rating_set_rating_cb;
 	klass->adjust_rating = rb_rating_adjust_rating_cb;
@@ -181,40 +197,58 @@ rb_rating_class_init (RBRatingClass *klass)
 			      1,
 			      G_TYPE_DOUBLE);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_class_add_binding_signal (widget_class, GDK_KEY_Home, 0, "set-rating", "(d)", 0.0);
+	gtk_widget_class_add_binding_signal (widget_class, GDK_KEY_End, 0, "set-rating", "(d)", (double)RB_RATING_MAX_SCORE);
+	for (i = 0; i < G_N_ELEMENTS (increase_keys); i++)
+		gtk_widget_class_add_binding_signal (widget_class, increase_keys[i], 0, "adjust-rating", "(d)", 1.0);
+	for (i = 0; i < G_N_ELEMENTS (decrease_keys); i++)
+		gtk_widget_class_add_binding_signal (widget_class, decrease_keys[i], 0, "adjust-rating", "(d)", -1.0);
+#else
 	binding_set = gtk_binding_set_by_class (klass);
 	gtk_binding_entry_add_signal (binding_set, GDK_KEY_Home, 0, "set-rating", 1, G_TYPE_DOUBLE, 0.0);
 	gtk_binding_entry_add_signal (binding_set, GDK_KEY_End, 0, "set-rating", 1, G_TYPE_DOUBLE, (double)RB_RATING_MAX_SCORE);
+	for (i = 0; i < G_N_ELEMENTS (increase_keys); i++)
+		gtk_binding_entry_add_signal (binding_set, increase_keys[i], 0, "adjust-rating", 1, G_TYPE_DOUBLE, 1.0);
+	for (i = 0; i < G_N_ELEMENTS (decrease_keys); i++)
+		gtk_binding_entry_add_signal (binding_set, decrease_keys[i], 0, "adjust-rating", 1, G_TYPE_DOUBLE, -1.0);
+#endif
 
-	gtk_binding_entry_add_signal (binding_set, GDK_KEY_equal, 0, "adjust-rating", 1, G_TYPE_DOUBLE, 1.0);
-	gtk_binding_entry_add_signal (binding_set, GDK_KEY_plus, 0, "adjust-rating", 1, G_TYPE_DOUBLE, 1.0);
-	gtk_binding_entry_add_signal (binding_set, GDK_KEY_KP_Add, 0, "adjust-rating", 1, G_TYPE_DOUBLE, 1.0);
-	gtk_binding_entry_add_signal (binding_set, GDK_KEY_Right, 0, "adjust-rating", 1, G_TYPE_DOUBLE, 1.0);
-	gtk_binding_entry_add_signal (binding_set, GDK_KEY_KP_Right, 0, "adjust-rating", 1, G_TYPE_DOUBLE, 1.0);
-	
-	gtk_binding_entry_add_signal (binding_set, GDK_KEY_minus, 0, "adjust-rating", 1, G_TYPE_DOUBLE, -1.0);
-	gtk_binding_entry_add_signal (binding_set, GDK_KEY_KP_Subtract, 0, "adjust-rating", 1, G_TYPE_DOUBLE, -1.0);
-	gtk_binding_entry_add_signal (binding_set, GDK_KEY_Left, 0, "adjust-rating", 1, G_TYPE_DOUBLE, -1.0);
-	gtk_binding_entry_add_signal (binding_set, GDK_KEY_KP_Left, 0, "adjust-rating", 1, G_TYPE_DOUBLE, -1.0);
-	
 	g_type_class_add_private (klass, sizeof (RBRatingPrivate));
 }
 
 static void
 rb_rating_init (RBRating *rating)
 {
+	GtkWidget *widget = GTK_WIDGET (rating);
+#if GTK_MAJOR_VERSION >= 4
+	GtkGesture *gesture;
+#else
 	AtkObject *atk_obj;
+#endif
 
 	rating->priv = RB_RATING_GET_PRIVATE (rating);
 
 	/* create the needed icons */
 	rating->priv->pixbufs = rb_rating_pixbufs_load ();
-	
-	rb_rating_set_accessible_description (GTK_WIDGET (rating), 0.0);
 
-	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (rating)),
-				     GTK_STYLE_CLASS_ENTRY);
-	atk_obj = gtk_widget_get_accessible (GTK_WIDGET (rating));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_add_css_class (widget, "entry");
+	gtk_widget_set_focusable (widget, TRUE);
+	gesture = gtk_gesture_click_new ();
+	gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (gesture), GDK_BUTTON_PRIMARY);
+	g_signal_connect (gesture, "pressed", G_CALLBACK (rb_rating_pressed_cb), rating);
+	gtk_widget_add_controller (widget, GTK_EVENT_CONTROLLER (gesture));
+	gtk_accessible_update_property (GTK_ACCESSIBLE (rating),
+					GTK_ACCESSIBLE_PROPERTY_VALUE_MIN, 0.0,
+					GTK_ACCESSIBLE_PROPERTY_VALUE_MAX, (double)RB_RATING_MAX_SCORE,
+					-1);
+#else
+	gtk_style_context_add_class (gtk_widget_get_style_context (widget), GTK_STYLE_CLASS_ENTRY);
+	atk_obj = gtk_widget_get_accessible (widget);
 	atk_object_set_role (atk_obj, ATK_ROLE_RATING);
+#endif
+	rb_rating_set_accessible_description (widget, 0.0);
 }
 
 static void
@@ -305,6 +339,56 @@ rb_rating_new (void)
 	return rating;
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+rb_rating_measure (GtkWidget *widget, GtkOrientation orientation, int for_size,
+		   int *minimum, int *natural, int *minimum_baseline, int *natural_baseline)
+{
+	int icon_size = rb_rating_get_icon_size ();
+
+	if (orientation == GTK_ORIENTATION_HORIZONTAL)
+		*minimum = *natural = RB_RATING_MAX_SCORE * icon_size + X_OFFSET;
+	else
+		*minimum = *natural = icon_size + Y_OFFSET * 2;
+	*minimum_baseline = *natural_baseline = -1;
+}
+
+static void
+rb_rating_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
+{
+	RBRating *rating = RB_RATING (widget);
+	int width = gtk_widget_get_width (widget);
+	int height = gtk_widget_get_height (widget);
+	graphene_rect_t bounds = GRAPHENE_RECT_INIT (0, 0, width, height);
+	cairo_t *cr;
+
+	if (rating->priv->pixbufs == NULL || width == 0 || height == 0)
+		return;
+
+	cr = gtk_snapshot_append_cairo (snapshot, &bounds);
+	rb_rating_render_stars (widget, cr, rating->priv->pixbufs, 0, 0,
+				X_OFFSET, Y_OFFSET, rating->priv->rating, FALSE);
+	cairo_destroy (cr);
+}
+
+static void
+rb_rating_pressed_cb (GtkGestureClick *gesture, int n_press, double x, double y, RBRating *rating)
+{
+	GtkWidget *widget = GTK_WIDGET (rating);
+	int stars_width = rb_rating_get_icon_size () * RB_RATING_MAX_SCORE;
+	double new_rating;
+
+	if (x < X_OFFSET || x >= X_OFFSET + stars_width)
+		return;
+
+	gtk_widget_grab_focus (widget);
+	gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+
+	new_rating = rb_rating_get_rating_from_widget (widget, x - X_OFFSET,
+						       stars_width, rating->priv->rating);
+	g_signal_emit (rating, rb_rating_signals[RATED], 0, new_rating);
+}
+#else
 static void
 rb_rating_realize (GtkWidget *widget)
 {
@@ -338,10 +422,8 @@ rb_rating_realize (GtkWidget *widget)
 static void
 rb_rating_get_preferred_width (GtkWidget *widget, int *minimum_width, int *natural_width)
 {
-	int icon_size;
+	int icon_size = rb_rating_get_icon_size ();
 	int width;
-
-	gtk_icon_size_lookup (GTK_ICON_SIZE_MENU, &icon_size, NULL);
 
 	width = RB_RATING_MAX_SCORE * icon_size + X_OFFSET;
 	if (minimum_width != NULL)
@@ -353,9 +435,8 @@ rb_rating_get_preferred_width (GtkWidget *widget, int *minimum_width, int *natur
 static void
 rb_rating_get_preferred_height (GtkWidget *widget, int *minimum_height, int *natural_height)
 {
-	int icon_size;
+	int icon_size = rb_rating_get_icon_size ();
 	int height;
-	gtk_icon_size_lookup (GTK_ICON_SIZE_MENU, &icon_size, NULL);
 
 	height = icon_size + Y_OFFSET * 2;
 	if (minimum_height != NULL)
@@ -455,6 +536,7 @@ rb_rating_button_press_cb (GtkWidget *widget,
 
 	return FALSE;
 }
+#endif
 
 static gboolean
 rb_rating_set_rating_cb (RBRating *rating, gdouble score)
@@ -483,8 +565,10 @@ rb_rating_adjust_rating_cb (RBRating *rating, gdouble adjust)
 	return TRUE;
 }
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean
 rb_rating_focus (GtkWidget *widget, GtkDirectionType direction)
 {
 	return (GTK_WIDGET_CLASS (rb_rating_parent_class))->focus (widget, direction);
 }
+#endif

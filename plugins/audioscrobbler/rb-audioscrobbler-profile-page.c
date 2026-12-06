@@ -511,6 +511,22 @@ init_login_ui (RBAudioscrobblerProfilePage *page)
 	gtk_box_pack_start (GTK_BOX (page->priv->main_vbox), page->priv->login_bar, FALSE, FALSE, 0);
 }
 
+static GtkWidget *
+create_user_list_wrap_box (GtkWidget *area)
+{
+	GtkWidget *box = egg_wrap_box_new (EGG_WRAP_ALLOCATE_HOMOGENEOUS,
+					  EGG_WRAP_BOX_SPREAD_EXPAND,
+					  EGG_WRAP_BOX_SPREAD_START,
+					  2, 2);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (box, TRUE);
+	gtk_box_append (GTK_BOX (area), box);
+#else
+	gtk_box_pack_end (GTK_BOX (area), box, TRUE, TRUE, 0);
+#endif
+	return box;
+}
+
 static void
 init_profile_ui (RBAudioscrobblerProfilePage *page)
 {
@@ -562,40 +578,16 @@ init_profile_ui (RBAudioscrobblerProfilePage *page)
 
 	/* lists of data */
 	page->priv->recent_tracks_area = GTK_WIDGET (gtk_builder_get_object (builder, "recent_tracks_area"));
-	page->priv->recent_tracks_wrap_box = egg_wrap_box_new (EGG_WRAP_ALLOCATE_HOMOGENEOUS,
-	                                                       EGG_WRAP_BOX_SPREAD_EXPAND,
-	                                                       EGG_WRAP_BOX_SPREAD_START,
-	                                                       2, 2);
-	gtk_box_pack_end (GTK_BOX (page->priv->recent_tracks_area),
-	                  page->priv->recent_tracks_wrap_box,
-	                  TRUE, TRUE, 0);
+	page->priv->recent_tracks_wrap_box = create_user_list_wrap_box (page->priv->recent_tracks_area);
 
 	page->priv->top_tracks_area = GTK_WIDGET (gtk_builder_get_object (builder, "top_tracks_area"));
-	page->priv->top_tracks_wrap_box = egg_wrap_box_new (EGG_WRAP_ALLOCATE_HOMOGENEOUS,
-	                                                    EGG_WRAP_BOX_SPREAD_EXPAND,
-	                                                    EGG_WRAP_BOX_SPREAD_START,
-	                                                    2, 2);
-	gtk_box_pack_end (GTK_BOX (page->priv->top_tracks_area),
-	                  page->priv->top_tracks_wrap_box,
-	                  TRUE, TRUE, 0);
+	page->priv->top_tracks_wrap_box = create_user_list_wrap_box (page->priv->top_tracks_area);
 
 	page->priv->loved_tracks_area = GTK_WIDGET (gtk_builder_get_object (builder, "loved_tracks_area"));
-	page->priv->loved_tracks_wrap_box = egg_wrap_box_new (EGG_WRAP_ALLOCATE_HOMOGENEOUS,
-	                                                      EGG_WRAP_BOX_SPREAD_EXPAND,
-	                                                      EGG_WRAP_BOX_SPREAD_START,
-	                                                      2, 2);
-	gtk_box_pack_end (GTK_BOX (page->priv->loved_tracks_area),
-	                  page->priv->loved_tracks_wrap_box,
-	                  TRUE, TRUE, 0);
+	page->priv->loved_tracks_wrap_box = create_user_list_wrap_box (page->priv->loved_tracks_area);
 	
 	page->priv->top_artists_area = GTK_WIDGET (gtk_builder_get_object (builder, "top_artists_area"));
-	page->priv->top_artists_wrap_box = egg_wrap_box_new (EGG_WRAP_ALLOCATE_HOMOGENEOUS,
-	                                                     EGG_WRAP_BOX_SPREAD_EXPAND,
-	                                                     EGG_WRAP_BOX_SPREAD_START,
-	                                                     2, 2);
-	gtk_box_pack_end (GTK_BOX (page->priv->top_artists_area),
-	                  page->priv->top_artists_wrap_box,
-	                  TRUE, TRUE, 0);
+	page->priv->top_artists_wrap_box = create_user_list_wrap_box (page->priv->top_artists_area);
 
 	/* pack profile into main vbox */
 	gtk_box_pack_start (GTK_BOX (page->priv->main_vbox), page->priv->profile_window, TRUE, TRUE, 0);
@@ -1488,17 +1480,31 @@ set_user_list (RBAudioscrobblerProfilePage *page,
                GtkWidget *list_wrap_box,
                GPtrArray *list_data)
 {
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *button;
+#else
+	g_autoptr(GList) buttons = gtk_container_get_children (GTK_CONTAINER (list_wrap_box));
 	GList *button_node;
+#endif
 
 	/* delete all existing buttons */
-	for (button_node = gtk_container_get_children (GTK_CONTAINER (list_wrap_box));
+#if GTK_MAJOR_VERSION >= 4
+	while ((button = gtk_widget_get_first_child (list_wrap_box)) != NULL) {
+#else
+	for (button_node = buttons;
 	     button_node != NULL;
 	     button_node = g_list_next (button_node)) {
-		GtkMenu *menu;
-		menu = g_hash_table_lookup (page->priv->button_to_popup_menu_map, button_node->data);
-		g_hash_table_remove (page->priv->button_to_popup_menu_map, button_node->data);
+		GtkWidget *button = button_node->data;
+#endif
+		gpointer menu = g_hash_table_lookup (page->priv->button_to_popup_menu_map, button);
+
 		g_hash_table_remove (page->priv->popup_menu_to_data_map, menu);
-		gtk_widget_destroy (button_node->data);
+		g_hash_table_remove (page->priv->button_to_popup_menu_map, button);
+#if GTK_MAJOR_VERSION >= 4
+		egg_wrap_box_remove_child (EGG_WRAP_BOX (list_wrap_box), button);
+#else
+		gtk_widget_destroy (button);
+#endif
 	}
 
 	if (list_data != NULL) {

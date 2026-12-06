@@ -3270,6 +3270,14 @@ rb_shell_player_get_property (GObject *object,
 		break;
 	}
 }
+#if GTK_MAJOR_VERSION >= 4
+static void
+player_init_error_response_cb (GtkDialog *dialog, int response, GMainLoop *loop)
+{
+	g_main_loop_quit (loop);
+}
+#endif
+
 static void
 rb_shell_player_init (RBShellPlayer *player)
 {
@@ -3309,12 +3317,22 @@ rb_shell_player_init (RBShellPlayer *player)
 					        &error);
 	if (error != NULL) {
 		GtkWidget *dialog;
+#if GTK_MAJOR_VERSION >= 4
+		g_autoptr(GMainLoop) loop = g_main_loop_new (NULL, FALSE);
+#endif
 		dialog = gtk_message_dialog_new (NULL, GTK_DIALOG_MODAL,
 						 GTK_MESSAGE_ERROR,
 						 GTK_BUTTONS_CLOSE,
 						 _("Failed to create the player: %s"),
 						 error->message);
+#if GTK_MAJOR_VERSION >= 4
+		g_signal_connect (dialog, "response", G_CALLBACK (player_init_error_response_cb), loop);
+		gtk_window_present (GTK_WINDOW (dialog));
+		g_main_loop_run (loop);
+		gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 		gtk_dialog_run (GTK_DIALOG (dialog));
+#endif
 		exit (1);
 	}
 

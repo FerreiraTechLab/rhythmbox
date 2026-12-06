@@ -16,5 +16,5 @@ replaygain_plugin_descriptor = custom_target('replaygain-plugin-descriptor',
   install: true,
   install_dir: replaygain_plugin_dir)
 
-install_data('replaygain-prefs.ui',
+install_data('replaygain-prefs.ui', 'replaygain-prefs-gtk4.ui',
   install_dir: replaygain_plugin_data_dir)

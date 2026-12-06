@@ -288,13 +288,21 @@ stringCriteriaCreateWidget (gboolean *constrain)
 static void
 stringCriteriaSetWidgetData (GtkWidget *widget, GValue *val)
 {
+#if GTK_MAJOR_VERSION >= 4
+	gtk_editable_set_text (GTK_EDITABLE (widget), g_value_get_string (val));
+#else
 	gtk_entry_set_text (GTK_ENTRY (widget), g_value_get_string (val));
+#endif
 }
 
 static void
 stringCriteriaGetWidgetData (GtkWidget *widget, GValue *val)
 {
-	const char* text = gtk_entry_get_text (GTK_ENTRY (widget));
+#if GTK_MAJOR_VERSION >= 4
+	const char *text = gtk_editable_get_text (GTK_EDITABLE (widget));
+#else
+	const char *text = gtk_entry_get_text (GTK_ENTRY (widget));
+#endif
 
 	g_value_init (val, G_TYPE_STRING);
 	g_value_set_string (val, text);
@@ -306,14 +314,23 @@ static void
 escapedStringCriteriaSetWidgetData (GtkWidget *widget, GValue *val)
 {
 	char *text = g_uri_unescape_string (g_value_get_string (val), NULL);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_editable_set_text (GTK_EDITABLE (widget), text);
+#else
 	gtk_entry_set_text (GTK_ENTRY (widget), text);
+#endif
 	g_free (text);
 }
 
 static void
 escapedStringCriteriaGetWidgetData (GtkWidget *widget, GValue *val)
 {
-	char *text = g_uri_escape_string (gtk_entry_get_text (GTK_ENTRY (widget)), G_URI_RESERVED_CHARS_ALLOWED_IN_PATH, TRUE);
+#if GTK_MAJOR_VERSION >= 4
+	const char *field = gtk_editable_get_text (GTK_EDITABLE (widget));
+#else
+	const char *field = gtk_entry_get_text (GTK_ENTRY (widget));
+#endif
+	char *text = g_uri_escape_string (field, G_URI_RESERVED_CHARS_ALLOWED_IN_PATH, TRUE);
 
 	g_value_init (val, G_TYPE_STRING);
 	g_value_set_string (val, text);
@@ -487,15 +504,18 @@ durationCriteriaCreateWidget (gboolean *constrain)
 	box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 3));
 
 	minutesSpin = gtk_spin_button_new_with_range (0.0, (double)((G_MAXINT - 59) / 60), 1.0);
-	gtk_box_pack_start (box, minutesSpin, FALSE, FALSE, 0);
-
 	minutesLabel = gtk_label_new (":");
-	gtk_box_pack_start (box, minutesLabel, FALSE, FALSE, 0);
-
 	secondsSpin = gtk_spin_button_new_with_range (0.0, 59.0, 1.0);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (box, minutesSpin);
+	gtk_box_append (box, minutesLabel);
+	gtk_box_append (box, secondsSpin);
+#else
+	gtk_box_pack_start (box, minutesSpin, FALSE, FALSE, 0);
+	gtk_box_pack_start (box, minutesLabel, FALSE, FALSE, 0);
 	gtk_box_pack_start (box, secondsSpin, FALSE, FALSE, 0);
-
 	gtk_widget_show_all (GTK_WIDGET (box));
+#endif
 	return GTK_WIDGET (box);
 }
 
@@ -565,17 +585,26 @@ relativeTimeCriteriaCreateWidget (gboolean *constrain)
 	box = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6));
 
 	timeSpin = gtk_spin_button_new_with_range (1.0, G_MAXINT, 1.0);
-	gtk_box_pack_start (box, timeSpin, TRUE, TRUE, 0);
 
 	timeOption = create_time_unit_option_menu (time_unit_options, G_N_ELEMENTS (time_unit_options));
 	gtk_combo_box_set_active (GTK_COMBO_BOX (timeOption), time_unit_options_default);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_hexpand (timeSpin, TRUE);
+	gtk_widget_set_hexpand (timeOption, TRUE);
+	gtk_box_append (box, timeSpin);
+	gtk_box_append (box, timeOption);
+#else
+	gtk_box_pack_start (box, timeSpin, TRUE, TRUE, 0);
 	gtk_box_pack_start (box, timeOption, TRUE, TRUE, 0);
+#endif
 
 	g_signal_connect_object (timeOption, "changed",
 				 G_CALLBACK (update_time_unit_limits),
 				 timeSpin, 0);
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (GTK_WIDGET (box));
+#endif
 	return GTK_WIDGET (box);
 }
 

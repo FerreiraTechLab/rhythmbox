@@ -11,7 +11,7 @@ listenbrainz_plugin_files = [
 install_data(listenbrainz_plugin_files,
   install_dir: listenbrainz_plugin_dir)
 
-install_data(['settings.ui'],
+install_data(['settings.ui', 'settings-gtk4.ui'],
   install_dir: listenbrainz_plugin_data_dir)
 
 listenbrainz_plugin_descriptor = custom_target('listenbrainz-plugin-descriptor',

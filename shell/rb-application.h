@@ -70,7 +70,9 @@ void		rb_application_add_plugin_menu_item (RBApplication *app, const char *menu,
 void		rb_application_remove_plugin_menu_item (RBApplication *app, const char *menu, const char *id);
 
 void		rb_application_add_accelerator (RBApplication *app, const char *accel, const char *action, GVariant *parameter);
-#if GTK_MAJOR_VERSION < 4
+#if GTK_MAJOR_VERSION >= 4
+gboolean rb_application_activate_key (RBApplication *app, guint keyval, GdkModifierType modifiers);
+#else
 gboolean	rb_application_activate_key (RBApplication *app, GdkEventKey *event);
 #endif
 

@@ -213,10 +213,14 @@ rb_query_creator_constructed (GObject *object)
 
 	content_area = gtk_dialog_get_content_area (GTK_DIALOG (creator));
 
-	gtk_container_set_border_width (GTK_CONTAINER (creator), 5);
 	gtk_box_set_spacing (GTK_BOX (content_area), 2);
 
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load ("create-playlist-gtk4.ui", creator);
+#else
+	gtk_container_set_border_width (GTK_CONTAINER (creator), 5);
 	builder = rb_builder_load ("create-playlist.ui", creator);
+#endif
 
 	priv->disjunction_check = GTK_WIDGET (gtk_builder_get_object (builder, "disjunctionCheck"));
 	priv->limit_check = GTK_WIDGET (gtk_builder_get_object (builder, "limitCheck"));
@@ -244,11 +248,41 @@ rb_query_creator_constructed (GObject *object)
 		append_row (creator);
 
 	mainbox = GTK_WIDGET (gtk_builder_get_object (builder, "complex-playlist-creator"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (content_area), mainbox);
+#else
 	gtk_box_pack_start (GTK_BOX (content_area), mainbox, FALSE, FALSE, 0);
 	gtk_widget_show_all (GTK_WIDGET (creator));
+#endif
 
 	g_object_unref (builder);
 }
+
+#if GTK_MAJOR_VERSION >= 4
+static void
+query_check_set_active (GtkWidget *check, gboolean active)
+{
+	gtk_check_button_set_active (GTK_CHECK_BUTTON (check), active);
+}
+
+static gboolean
+query_check_get_active (GtkWidget *check)
+{
+	return gtk_check_button_get_active (GTK_CHECK_BUTTON (check));
+}
+#else
+static void
+query_check_set_active (GtkWidget *check, gboolean active)
+{
+	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (check), active);
+}
+
+static gboolean
+query_check_get_active (GtkWidget *check)
+{
+	return gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (check));
+}
+#endif
 
 static void
 rb_query_creator_dispose (GObject *object)
@@ -406,9 +440,9 @@ rb_query_creator_load_query (RBQueryCreator *creator,
 	}
 
 	/* setup the limits */
-	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (priv->disjunction_check),
+	query_check_set_active (priv->disjunction_check,
 				      disjunction);
-	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (priv->limit_check),
+	query_check_set_active (priv->limit_check,
 				      limit_type != RHYTHMDB_QUERY_MODEL_LIMIT_NONE);
 
 	switch (limit_type) {
@@ -462,7 +496,7 @@ rb_query_creator_set_sorting (RBQueryCreator *creator,
 		sort_direction = DEFAULT_SORTING_ORDER;
 	}
 
-	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (priv->sort_desc), (sort_direction == GTK_SORT_DESCENDING));
+	query_check_set_active (priv->sort_desc, (sort_direction == GTK_SORT_DESCENDING));
 
 	for (i = 0; i < num_sort_options; i++)
 		if (strcmp (sort_options[i].sort_key, sort_column) == 0)
@@ -506,7 +540,11 @@ rb_query_creator_new_from_query (RhythmDB *db,
 
 	if ( !rb_query_creator_load_query (creator, query, limit_type, limit_value)
 	   | !rb_query_creator_set_sorting (creator, sort_column, sort_direction)) {
+#if GTK_MAJOR_VERSION >= 4
+		gtk_window_destroy (GTK_WINDOW (creator));
+#else
 		gtk_widget_destroy (GTK_WIDGET (creator));
+#endif
 		return NULL;
 	}
 
@@ -525,6 +563,15 @@ rb_query_creator_new_from_query (RhythmDB *db,
 GtkWidget *
 get_box_widget_at_pos (GtkBox *box, guint pos)
 {
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *child = gtk_widget_get_first_child (GTK_WIDGET (box));
+
+	while (child != NULL && pos > 0) {
+		child = gtk_widget_get_next_sibling (child);
+		pos--;
+	}
+	return child;
+#else
 	GtkWidget *ret = NULL;
 	GList *children = gtk_container_get_children (GTK_CONTAINER (box));
 	GList *tem;
@@ -541,6 +588,7 @@ get_box_widget_at_pos (GtkBox *box, guint pos)
 	}
 	g_list_free (children);
 	return GTK_WIDGET (ret);
+#endif
 }
 
 static GtkWidget *
@@ -579,7 +627,7 @@ rb_query_creator_get_query (RBQueryCreator *creator)
 
 	priv = QUERY_CREATOR_GET_PRIVATE (creator);
 
-	disjunction = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (priv->disjunction_check));
+	disjunction = query_check_get_active (priv->disjunction_check);
 	sub_query = g_ptr_array_new ();
 	rows = priv->rows;
 
@@ -644,7 +692,7 @@ rb_query_creator_get_limit (RBQueryCreator *creator,
 
 	priv = QUERY_CREATOR_GET_PRIVATE (creator);
 
-	if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (priv->limit_check))) {
+	if (query_check_get_active (priv->limit_check)) {
 		guint64 l;
 		l = gtk_spin_button_get_value(GTK_SPIN_BUTTON (priv->limit_entry));
 
@@ -698,7 +746,7 @@ rb_query_creator_get_sort_order (RBQueryCreator *creator,
 	priv = QUERY_CREATOR_GET_PRIVATE (creator);
 
 	if (sort_direction != NULL) {
-		if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (priv->sort_desc)))
+		if (query_check_get_active (priv->sort_desc))
 			*sort_direction = GTK_SORT_DESCENDING;
 		else
 			*sort_direction = GTK_SORT_ASCENDING;
@@ -716,7 +764,7 @@ limit_toggled_cb (GtkWidget *limit,
                   RBQueryCreator *creator)
 {
 	RBQueryCreatorPrivate *priv = QUERY_CREATOR_GET_PRIVATE (creator);
-	gboolean active = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (limit));
+	gboolean active = query_check_get_active (limit);
 
 	gtk_widget_set_sensitive (priv->limit_entry, active);
 	gtk_widget_set_sensitive (priv->limit_option, active);
@@ -730,20 +778,42 @@ lookup_row_by_widget (RBQueryCreator *creator,
                       GtkWidget *widget)
 {
 	RBQueryCreatorPrivate *priv = QUERY_CREATOR_GET_PRIVATE (creator);
-	GList *rows = priv->rows;
-	GList *row;
-	GtkWidget *ret = NULL;
+	GtkWidget *parent = gtk_widget_get_parent (widget);
 
-	for (row = rows; row; row = row->next) {
-		GList *columns = gtk_container_get_children (GTK_CONTAINER (row->data));
-		gboolean found = g_list_find (columns, widget) != NULL;
-		g_list_free (columns);
-		if (found) {
-			ret = row->data;
-			break;
-		}
-	}
-	return ret;
+	return g_list_find (priv->rows, parent) != NULL ? parent : NULL;
+}
+
+static void
+remove_box_child (GtkBox *box, GtkWidget *child)
+{
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_remove (box, child);
+#else
+	gtk_container_remove (GTK_CONTAINER (box), child);
+#endif
+}
+
+static void
+append_row_control (GtkBox *row, GtkWidget *child)
+{
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_hexpand (child, TRUE);
+	gtk_box_append (row, child);
+#else
+	gtk_box_pack_start (row, child, TRUE, TRUE, 0);
+#endif
+}
+
+static void
+insert_row_control (GtkBox *row, GtkWidget *child, guint position)
+{
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_hexpand (child, TRUE);
+	gtk_box_insert_child_after (row, child, get_box_widget_at_pos (row, position - 1));
+#else
+	append_row_control (row, child);
+	gtk_box_reorder_child (row, child, position);
+#endif
 }
 
 static void
@@ -755,9 +825,8 @@ remove_button_click_cb (GtkWidget *button,
 
 	row = lookup_row_by_widget (creator, button);
 	g_assert (row);
-	gtk_container_remove (GTK_CONTAINER (priv->vbox),
-			      GTK_WIDGET (row));
 	priv->rows = g_list_remove (priv->rows, row);
+	remove_box_child (priv->vbox, row);
 }
 
 static void
@@ -779,32 +848,37 @@ append_row (RBQueryCreator *creator)
 	gboolean constrain;
 
 	hbox = GTK_BOX (gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 5));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (priv->vbox, GTK_WIDGET (hbox));
+#else
 	gtk_box_pack_start (GTK_BOX (priv->vbox), GTK_WIDGET (hbox), TRUE, TRUE, 0);
+#endif
 	priv->rows = g_list_prepend (priv->rows, hbox);
-	gtk_box_reorder_child (priv->vbox, GTK_WIDGET (hbox), -1);
 
 	/* This is the main (leftmost) GtkComboBox, for types. */
 	option = create_property_option_menu (creator, property_options, num_property_options);
 	gtk_size_group_add_widget (priv->property_size_group, option);
-	gtk_box_pack_start (hbox, GTK_WIDGET (option), TRUE, TRUE, 0);
+	append_row_control (hbox, option);
 	gtk_combo_box_set_active (GTK_COMBO_BOX (option), 0);
 	criteria = create_criteria_option_menu (property_options[0].property_type->criteria_options,
 						property_options[0].property_type->num_criteria_options);
 	gtk_size_group_add_widget (priv->criteria_size_group, criteria);
-	gtk_box_pack_start (hbox, GTK_WIDGET (criteria), TRUE, TRUE, 0);
+	append_row_control (hbox, criteria);
 
 	entry = get_entry_for_property (creator, property_options[0].strict_val, &constrain);
 	if (constrain)
 		gtk_size_group_add_widget (priv->entry_size_group, entry);
-	gtk_box_pack_start (hbox, GTK_WIDGET (entry), TRUE, TRUE, 0);
+	append_row_control (hbox, entry);
 
 	remove_button = gtk_button_new_with_label (_("Remove"));
 	g_signal_connect_object (G_OBJECT (remove_button), "clicked", G_CALLBACK (remove_button_click_cb),
 				 creator, 0);
 	gtk_size_group_add_widget (priv->button_size_group, remove_button);
-	gtk_box_pack_start (hbox, GTK_WIDGET (remove_button), TRUE, TRUE, 0);
+	append_row_control (hbox, remove_button);
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (GTK_WIDGET (priv->vbox));
+#endif
 	return GTK_WIDGET (hbox);
 }
 
@@ -872,7 +946,7 @@ property_option_menu_changed (GtkComboBox *propmenu,
 	row = lookup_row_by_widget (creator, GTK_WIDGET (propmenu));
 
 	criteria = get_box_widget_at_pos (GTK_BOX (row), 1);
-	gtk_container_remove (GTK_CONTAINER (row), criteria);
+	remove_box_child (GTK_BOX (row), criteria);
 
 	criteria_options = prop_option->property_type->criteria_options;
 	length = prop_option->property_type->num_criteria_options;
@@ -880,19 +954,17 @@ property_option_menu_changed (GtkComboBox *propmenu,
 	criteria = create_criteria_option_menu (criteria_options, length);
 	gtk_widget_show (criteria);
 	gtk_size_group_add_widget (priv->criteria_size_group, criteria);
-	gtk_box_pack_start (GTK_BOX (row), GTK_WIDGET (criteria), TRUE, TRUE, 0);
-	gtk_box_reorder_child (GTK_BOX (row), criteria, 1);
+	insert_row_control (GTK_BOX (row), criteria, 1);
 
 	entry = get_box_widget_at_pos (GTK_BOX (row), 2);
-	gtk_container_remove (GTK_CONTAINER (row), entry);
+	remove_box_child (GTK_BOX (row), entry);
 	entry = get_entry_for_property (creator, prop_option->strict_val,
 					&constrain);
 	gtk_widget_show (entry);
 
 	if (constrain)
 		gtk_size_group_add_widget (priv->entry_size_group, entry);
-	gtk_box_pack_start (GTK_BOX (row), GTK_WIDGET (entry), TRUE, TRUE, 0);
-	gtk_box_reorder_child (GTK_BOX (row), entry, 2);
+	insert_row_control (GTK_BOX (row), entry, 2);
 }
 
 static GtkWidget*
@@ -910,7 +982,7 @@ create_property_option_menu (RBQueryCreator *creator,
 
 	gtk_combo_box_set_active (GTK_COMBO_BOX (combo), 0);
 	
-	g_object_set_data (G_OBJECT (combo), "prop-menu old value", GINT_TO_POINTER (0));
+	g_object_set_data (G_OBJECT (combo), "prop-menu old-value", GINT_TO_POINTER (0));
 
 	g_signal_connect_object (G_OBJECT (combo), "changed",
 				 G_CALLBACK (property_option_menu_changed), creator, 0);
@@ -941,7 +1013,13 @@ sort_option_menu_changed (GtkComboBox *propmenu,
 	RBQueryCreatorPrivate *priv = QUERY_CREATOR_GET_PRIVATE (creator);
 	int index = gtk_combo_box_get_active (propmenu);
 
+	if (index < 0)
+		return;
+#if GTK_MAJOR_VERSION >= 4
+	gtk_check_button_set_label (GTK_CHECK_BUTTON (priv->sort_desc), _(sort_options[index].sort_descending_name));
+#else
 	gtk_button_set_label (GTK_BUTTON (priv->sort_desc), _(sort_options[index].sort_descending_name));
+#endif
 	rb_debug("changing descending label to %s[%d]", sort_options[index].sort_descending_name, index);
 }
 

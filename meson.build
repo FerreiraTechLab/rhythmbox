@@ -60,10 +60,13 @@ gstreamer_controller = dependency('gstreamer-controller-1.0', version: '>= ' + g
 gstreamer_plugins_base = dependency('gstreamer-plugins-base-1.0', version: '>= ' + gstreamer_required, required: true)
 gstreamer_pbutils = dependency('gstreamer-pbutils-1.0', version: '>= ' + gstreamer_required, required: true)
 gstreamer_tag = dependency('gstreamer-tag-1.0', version: '>= ' + gstreamer_required, required: true)
-gtk = dependency('gtk+-3.0', version: '>= 3.16.0', required: true)
+if get_option('gtk4')
+  gtk = dependency('gtk4', version: '>= 4.8', required: true)
+else
+  gtk = dependency('gtk+-3.0', version: '>= 3.16.0', required: true)
+endif
 json_glib = dependency('json-glib-1.0', required: true)
 libpeas = dependency('libpeas-1.0', version: '>= 0.7.3', required: true)
-libpeas_gtk = dependency('libpeas-gtk-1.0', version: '>= 0.7.3', required: true)
 libsoup = dependency('libsoup-3.0', version: '>= 3.0.7', required: true)
 libxml = dependency('libxml-2.0', version: '>= 2.7.8', required: true)
 pango = dependency('pango', required: true)
@@ -82,9 +85,12 @@ common_deps = [
   cairo, pango, gdk_pixbuf, gtk,
   gstreamer, gstreamer_audio, gstreamer_base, gstreamer_controller, gstreamer_plugins_base, gstreamer_pbutils, gstreamer_tag,
   json_glib, libsoup, libxml, tdb, totem_plparser,
-  libpeas, libpeas_gtk,
+  libpeas,
   gudev
 ]
+if not get_option('gtk4')
+  common_deps += dependency('libpeas-gtk-1.0', version: '>= 0.7.3', required: true)
+endif
 
 check = dependency('check', required: get_option('tests'))
 
@@ -359,6 +365,11 @@ subdir('podcast')
 subdir('sources')
 subdir('widgets')
 subdir('shell')
+
+dev_env = environment()
+dev_env.set('RHYTHMBOX_DATA_DIR', meson.project_source_root() / 'data')
+dev_env.set('GSETTINGS_SCHEMA_DIR', meson.project_build_root() / 'data')
+meson.add_devenv(dev_env)
 
 foreach p : plugins
   subdir('plugins' / p)

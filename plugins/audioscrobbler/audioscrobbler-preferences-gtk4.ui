@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkBox" id="config">
+    <property name="orientation">vertical</property>
+    <property name="spacing">4</property>
+    <child>
+      <object class="GtkLabel" id="label1">
+        <property name="valign">center</property>
+        <property name="label" translatable="1">Which Audioscrobbler services do you wish to use?</property>
+        <property name="xalign">0</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="hbox2">
+        <child>
+          <object class="GtkLabel" id="label2">
+            <property name="margin-start">8</property>
+            <property name="margin-end">8</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="vbox2">
+            <property name="orientation">vertical</property>
+            <child>
+              <object class="GtkBox">
+                <property name="spacing">8</property>
+                <child>
+                  <object class="GtkImage" id="lastfm_image">
+                    <property name="file">Last.fm-icon.png</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkCheckButton" id="lastfm_enabled_check">
+                    <property name="valign">center</property>
+                    <property name="label" translatable="1">Last.fm</property>
+                    <property name="focusable">1</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <property name="spacing">8</property>
+                <child>
+                  <object class="GtkImage" id="librefm_image">
+                    <property name="file">Libre.fm-icon.png</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkCheckButton" id="librefm_enabled_check">
+                    <property name="valign">center</property>
+                    <property name="label" translatable="1">Libre.fm</property>
+                    <property name="focusable">1</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>

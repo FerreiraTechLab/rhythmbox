@@ -48,6 +48,7 @@
 #include "rb-playlist-source.h"
 #include "rb-debug.h"
 #include "rb-song-info.h"
+#include "rb-tree-dnd.h"
 #include "rb-builder-helpers.h"
 
 #include "rb-playlist-xml.h"
@@ -94,6 +95,7 @@ static void impl_song_properties (RBSource *source);
 static void rb_playlist_source_songs_show_popup_cb (RBEntryView *view,
 						    gboolean over_entry,
 						    RBPlaylistSource *playlist_view);
+#if GTK_MAJOR_VERSION < 4
 static void rb_playlist_source_drop_cb (GtkWidget *widget,
 				     GdkDragContext *context,
 				     gint x,
@@ -102,6 +104,7 @@ static void rb_playlist_source_drop_cb (GtkWidget *widget,
 				     guint info,
 				     guint time,
 				     gpointer user_data);
+#endif
 
 static void rb_playlist_source_row_deleted (GtkTreeModel *model,
 					    GtkTreePath *path,
@@ -140,6 +143,9 @@ struct RBPlaylistSourcePrivate
 	char *title;
 
 	GMenu *popup;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *popover;
+#endif
 };
 
 #define RB_PLAYLIST_SOURCE_GET_PRIVATE(o) (G_TYPE_INSTANCE_GET_PRIVATE ((o), RB_TYPE_PLAYLIST_SOURCE, RBPlaylistSourcePrivate))
@@ -152,7 +158,9 @@ enum
 	PROP_LOCAL,
 };
 
+#if GTK_MAJOR_VERSION < 4
 static const GtkTargetEntry target_uri [] = { { "text/uri-list", 0, 0 } };
+#endif
 
 static GSettingsBackend *playlist_settings_backend = NULL;
 
@@ -386,9 +394,14 @@ rb_playlist_source_constructed (GObject *object)
 
 	rb_playlist_source_setup_entry_view (source, source->priv->songs);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (GTK_WIDGET (source->priv->songs), TRUE);
+	gtk_box_append (GTK_BOX (source), GTK_WIDGET (source->priv->songs));
+#else
 	gtk_container_add (GTK_CONTAINER (source), GTK_WIDGET (source->priv->songs));
 
 	gtk_widget_show_all (GTK_WIDGET (source));
+#endif
 }
 
 static void
@@ -403,6 +416,10 @@ rb_playlist_source_dispose (GObject *object)
 	}
 	/* Make sure dispose does not run twice. */
 	source->priv->dispose_has_run = TRUE;
+#if GTK_MAJOR_VERSION >= 4
+	g_clear_pointer (&source->priv->popover, gtk_widget_unparent);
+#endif
+
 
 	rb_debug ("Disposing playlist source %p", source);
 
@@ -487,7 +504,9 @@ default_show_entry_view_popup (RBPlaylistSource *source,
 			       RBEntryView *view,
 			       gboolean over_entry)
 {
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *menu;
+#endif
 	GMenuModel *playlist_menu;
 
 	if (over_entry == FALSE)
@@ -498,6 +517,11 @@ default_show_entry_view_popup (RBPlaylistSource *source,
 	rb_menu_update_link (source->priv->popup, "rb-playlist-menu-link", playlist_menu);
 	g_object_unref (playlist_menu);
 
+#if GTK_MAJOR_VERSION >= 4
+	if (source->priv->popover != NULL && gtk_widget_get_parent (source->priv->popover) != GTK_WIDGET (view))
+		g_clear_pointer (&source->priv->popover, gtk_widget_unparent);
+	rb_widget_popup_menu (&source->priv->popover, G_MENU_MODEL (source->priv->popup), GTK_WIDGET (view));
+#else
 	menu = gtk_menu_new_from_model (G_MENU_MODEL (source->priv->popup));
 	gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (source), NULL);
 	gtk_menu_popup (GTK_MENU (menu),
@@ -507,6 +531,7 @@ default_show_entry_view_popup (RBPlaylistSource *source,
 			NULL,
 			3,
 			gtk_get_current_event_time ());
+#endif
 }
 
 static void
@@ -536,12 +561,36 @@ impl_song_properties (RBSource *asource)
 	g_return_if_fail (source->priv->songs != NULL);
 
 	song_info = rb_song_info_new (asource, NULL);
-	if (song_info)
+	if (song_info) {
+#if GTK_MAJOR_VERSION >= 4
+		gtk_window_present (GTK_WINDOW (song_info));
+#else
 		gtk_widget_show_all (song_info);
-	else
+#endif
+	} else
 		rb_debug ("failed to create dialog, or no selection!");
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+playlist_drop_text (const char *format, const char *text, gpointer data)
+{
+	RBDisplayPageDrop payload = { format, text };
+
+	return rb_display_page_receive_drag (RB_DISPLAY_PAGE (data), &payload);
+}
+
+static gboolean
+playlist_drop_uri_cb (GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, RBPlaylistSource *source)
+{
+	if (!(gdk_drop_get_actions (drop) & GDK_ACTION_COPY))
+		return FALSE;
+
+	rb_tree_dnd_read_text (drop, "text/uri-list", GDK_ACTION_COPY, playlist_drop_text,
+			       g_object_ref (source), g_object_unref);
+	return TRUE;
+}
+#else
 static void
 rb_playlist_source_drop_cb (GtkWidget *widget,
 			    GdkDragContext *context,
@@ -567,6 +616,8 @@ rb_playlist_source_drop_cb (GtkWidget *widget,
 
 	gtk_drag_finish (context, TRUE, FALSE, time);
 }
+
+#endif
 
 static void
 set_field_from_property (TotemPlPlaylist *playlist,
@@ -962,6 +1013,18 @@ rb_playlist_source_setup_entry_view (RBPlaylistSource *source,
 
 	g_signal_connect_object (entry_view, "show_popup",
 				 G_CALLBACK (rb_playlist_source_songs_show_popup_cb), source, 0);
+#if GTK_MAJOR_VERSION >= 4
+	{
+		const char *formats[] = { "text/uri-list" };
+		GtkDropTargetAsync *target;
+
+		target = gtk_drop_target_async_new (gdk_content_formats_new (formats, G_N_ELEMENTS (formats)),
+						    GDK_ACTION_COPY);
+		g_signal_connect_object (target, "drop", G_CALLBACK (playlist_drop_uri_cb), source, 0);
+		/* Let the songs tree handle positioned drops before this URI fallback. */
+		gtk_widget_add_controller (GTK_WIDGET (entry_view), GTK_EVENT_CONTROLLER (target));
+	}
+#else
 	g_signal_connect_object (entry_view, "drag_data_received",
 				 G_CALLBACK (rb_playlist_source_drop_cb), source, 0);
 	gtk_drag_dest_set (GTK_WIDGET (entry_view),
@@ -969,6 +1032,7 @@ rb_playlist_source_setup_entry_view (RBPlaylistSource *source,
 			   target_uri,
 			   G_N_ELEMENTS (target_uri),
 			   GDK_ACTION_COPY);
+#endif
 }
 
 /**

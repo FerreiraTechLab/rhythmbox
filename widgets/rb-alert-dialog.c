@@ -43,13 +43,13 @@ struct _RBAlertDialogDetails {
 };
 
 
-static gpointer parent_class;
-
 static void rb_alert_dialog_finalize     (GObject             *object);
 static void rb_alert_dialog_class_init   (RBAlertDialogClass *klass);
 static void rb_alert_dialog_init         (RBAlertDialog      *dialog);
+#if GTK_MAJOR_VERSION < 4
 static void rb_alert_dialog_style_set    (GtkWidget           *widget,
 					  GtkStyle            *prev_style);
+#endif
 static void rb_alert_dialog_set_property (GObject             *object,
 					  guint                prop_id,
 					  const GValue        *value,
@@ -72,15 +72,15 @@ rb_alert_dialog_class_init (RBAlertDialogClass *class)
 	widget_class = GTK_WIDGET_CLASS (class);
 	gobject_class = G_OBJECT_CLASS (class);
 
-	parent_class = g_type_class_peek_parent (class);
-
 	G_OBJECT_CLASS (class)->finalize = rb_alert_dialog_finalize;
-
-	widget_class->style_set = rb_alert_dialog_style_set;
 
 	gobject_class->set_property = rb_alert_dialog_set_property;
 	gobject_class->get_property = rb_alert_dialog_get_property;
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_class_set_accessible_role (widget_class, GTK_ACCESSIBLE_ROLE_ALERT_DIALOG);
+#else
+	widget_class->style_set = rb_alert_dialog_style_set;
 	gtk_widget_class_install_style_property (widget_class,
 	                                         g_param_spec_int ("alert_border",
 	                                         _("Image/label border"),
@@ -89,6 +89,7 @@ rb_alert_dialog_class_init (RBAlertDialogClass *class)
 	                                         G_MAXINT,
 	                                         5,
 	                                         G_PARAM_READABLE));
+#endif
 
 	g_object_class_install_property (gobject_class,
 	                                 PROP_ALERT_TYPE,
@@ -135,33 +136,56 @@ rb_alert_dialog_init (RBAlertDialog *dialog)
 	dialog->details->primary_label = gtk_label_new (NULL);
 	dialog->details->secondary_label = gtk_label_new (NULL);
 	dialog->details->details_label = gtk_label_new (NULL);
+#if GTK_MAJOR_VERSION >= 4
+	dialog->details->image = gtk_image_new_from_icon_name ("image-missing");
+	gtk_image_set_pixel_size (GTK_IMAGE (dialog->details->image), 48);
+	gtk_label_set_wrap (GTK_LABEL (dialog->details->primary_label), TRUE);
+	gtk_label_set_wrap (GTK_LABEL (dialog->details->secondary_label), TRUE);
+	gtk_label_set_wrap (GTK_LABEL (dialog->details->details_label), TRUE);
+#else
 	dialog->details->image = gtk_image_new_from_icon_name ("broken-image", GTK_ICON_SIZE_DIALOG);
+	gtk_label_set_line_wrap (GTK_LABEL (dialog->details->primary_label), TRUE);
+	gtk_label_set_line_wrap (GTK_LABEL (dialog->details->secondary_label), TRUE);
+	gtk_label_set_line_wrap (GTK_LABEL (dialog->details->details_label), TRUE);
+#endif
 	gtk_widget_set_halign (dialog->details->image, GTK_ALIGN_CENTER);
 	gtk_widget_set_valign (dialog->details->image, GTK_ALIGN_START);
 
-	gtk_label_set_line_wrap (GTK_LABEL (dialog->details->primary_label), TRUE);
 	gtk_label_set_selectable (GTK_LABEL (dialog->details->primary_label), TRUE);
 	gtk_label_set_use_markup (GTK_LABEL (dialog->details->primary_label), TRUE);
 	gtk_widget_set_halign (dialog->details->primary_label, GTK_ALIGN_START);
 	gtk_widget_set_valign (dialog->details->primary_label, GTK_ALIGN_CENTER);
 
-	gtk_label_set_line_wrap (GTK_LABEL (dialog->details->secondary_label), TRUE);
 	gtk_label_set_selectable (GTK_LABEL (dialog->details->secondary_label), TRUE);
 	gtk_widget_set_halign (dialog->details->secondary_label, GTK_ALIGN_START);
 	gtk_widget_set_valign (dialog->details->secondary_label, GTK_ALIGN_CENTER);
 
-	gtk_label_set_line_wrap (GTK_LABEL (dialog->details->details_label), TRUE);
 	gtk_label_set_selectable (GTK_LABEL (dialog->details->details_label), TRUE);
 	gtk_widget_set_halign (dialog->details->details_label, GTK_ALIGN_START);
 	gtk_widget_set_valign (dialog->details->details_label, GTK_ALIGN_CENTER);
 
 	hbox = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
+	vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+	expander = gtk_expander_new_with_mnemonic (_("Show more _details"));
+	dialog->details->details_expander = expander;
+	content = gtk_dialog_get_content_area (GTK_DIALOG (dialog));
+
+#if GTK_MAJOR_VERSION >= 4
+	g_object_set (hbox, "margin-start", 10, "margin-end", 10,
+		      "margin-top", 10, "margin-bottom", 10, NULL);
+	gtk_box_append (GTK_BOX (hbox), dialog->details->image);
+	gtk_box_append (GTK_BOX (hbox), vbox);
+	gtk_box_append (GTK_BOX (vbox), dialog->details->primary_label);
+	gtk_box_append (GTK_BOX (vbox), dialog->details->secondary_label);
+	gtk_widget_set_margin_top (dialog->details->details_label, 6);
+	gtk_expander_set_child (GTK_EXPANDER (expander), dialog->details->details_label);
+	gtk_box_append (GTK_BOX (vbox), expander);
+	gtk_box_append (GTK_BOX (content), hbox);
+#else
 	gtk_container_set_border_width (GTK_CONTAINER (hbox), 5);
 
 	gtk_box_pack_start (GTK_BOX (hbox), dialog->details->image,
 	                    FALSE, FALSE, 0);
-
-	vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
 
 	gtk_box_pack_start (GTK_BOX (hbox), vbox,
 	                    FALSE, FALSE, 0);
@@ -172,18 +196,16 @@ rb_alert_dialog_init (RBAlertDialog *dialog)
 	gtk_box_pack_start (GTK_BOX (vbox), dialog->details->secondary_label,
 	                    FALSE, FALSE, 0);
 
-	expander = gtk_expander_new_with_mnemonic (_("Show more _details"));
-	dialog->details->details_expander = expander;
 	gtk_expander_set_spacing (GTK_EXPANDER (expander), 6);
 	gtk_container_add (GTK_CONTAINER (expander), dialog->details->details_label);
 
 	gtk_box_pack_start (GTK_BOX (vbox), expander,
 			    FALSE, FALSE, 0);
 
-	content = gtk_dialog_get_content_area (GTK_DIALOG (dialog));
 	gtk_box_pack_start (GTK_BOX (content), hbox, FALSE, FALSE, 0);
 
 	gtk_widget_show_all (hbox);
+#endif
 	gtk_widget_hide (expander);
 
 }
@@ -211,7 +233,11 @@ setup_type (RBAlertDialog *dialog,
 			break;
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_image_set_from_icon_name (GTK_IMAGE (dialog->details->image), icon_name);
+#else
 	gtk_image_set_from_icon_name (GTK_IMAGE (dialog->details->image), icon_name, GTK_ICON_SIZE_DIALOG);
+#endif
 }
 
 static void
@@ -318,11 +344,13 @@ rb_alert_dialog_new (GtkWindow     *parent,
 	                       "alert_type", type,
 	                       "buttons", buttons,
 	                       NULL);
-	atk_object_set_role (gtk_widget_get_accessible (widget), ATK_ROLE_ALERT);
-
 	dialog = GTK_DIALOG (widget);
 
+#if GTK_MAJOR_VERSION < 4
+	atk_object_set_role (gtk_widget_get_accessible (widget), ATK_ROLE_ALERT);
 	gtk_container_set_border_width (GTK_CONTAINER (dialog), 5);
+	gtk_window_set_skip_taskbar_hint (GTK_WINDOW (dialog), TRUE);
+#endif
 	content = gtk_dialog_get_content_area (dialog);
 	gtk_box_set_spacing (GTK_BOX (content), 14);
 	gtk_window_set_resizable (GTK_WINDOW (dialog), FALSE);
@@ -331,7 +359,6 @@ rb_alert_dialog_new (GtkWindow     *parent,
          * HIG says that alert dialogs should not have window title
          */
 	gtk_window_set_title (GTK_WINDOW (dialog), "");
-	gtk_window_set_skip_taskbar_hint (GTK_WINDOW (dialog), TRUE);
 
 	rb_alert_dialog_set_primary_label (RB_ALERT_DIALOG (dialog),
 	                                    primary_message);
@@ -413,6 +440,7 @@ rb_alert_dialog_add_buttons (RBAlertDialog* alert_dialog,
 	g_object_notify (G_OBJECT (alert_dialog), "buttons");
 }
 
+#if GTK_MAJOR_VERSION < 4
 static void
 rb_alert_dialog_style_set (GtkWidget *widget,
                             GtkStyle  *prev_style)
@@ -432,7 +460,8 @@ rb_alert_dialog_style_set (GtkWidget *widget,
 		                                border_width);
 	}
 
-	if (GTK_WIDGET_CLASS (parent_class)->style_set) {
-		(GTK_WIDGET_CLASS (parent_class)->style_set) (widget, prev_style);
+	if (GTK_WIDGET_CLASS (rb_alert_dialog_parent_class)->style_set) {
+		GTK_WIDGET_CLASS (rb_alert_dialog_parent_class)->style_set (widget, prev_style);
 	}
 }
+#endif

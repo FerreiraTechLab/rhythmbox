@@ -1335,17 +1335,29 @@ impl_show_properties (RBMediaPlayerSource *source, GtkWidget *info_box, GtkWidge
 	GList *t;
 
 	g_object_get (source, "plugin", &plugin, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load_plugin_file (plugin, "generic-player-info-gtk4.ui", NULL);
+#else
 	builder = rb_builder_load_plugin_file (plugin, "generic-player-info.ui", NULL);
+#endif
 	g_object_unref (plugin);
 
 	/* 'basic' tab stuff */
 
 	widget = GTK_WIDGET (gtk_builder_get_object (builder, "generic-player-basic-info"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (info_box), widget);
+#else
 	gtk_box_pack_start (GTK_BOX (info_box), widget, TRUE, TRUE, 0);
+#endif
 
 	widget = GTK_WIDGET (gtk_builder_get_object (builder, "entry-device-name"));
 	g_object_get (source, "name", &device_name, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_editable_set_text (GTK_EDITABLE (widget), device_name);
+#else
 	gtk_entry_set_text (GTK_ENTRY (widget), device_name);
+#endif
 	g_free (device_name);
 	/* don't think we can support this..
 	g_signal_connect (widget, "focus-out-event",

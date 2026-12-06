@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkNotebook" id="song_info_notebook">
+    <child>
+      <object class="GtkNotebookPage">
+        <property name="child">
+          <object class="GtkGrid" id="song_info_basic">
+            <property name="margin-start">6</property>
+            <property name="margin-end">6</property>
+            <property name="margin-top">6</property>
+            <property name="margin-bottom">6</property>
+            <property name="row-spacing">6</property>
+            <property name="column-spacing">12</property>
+            <property name="row-homogeneous">1</property>
+            <child>
+              <object class="GtkEntry" id="song_info_artist">
+                <property name="focusable">1</property>
+                <property name="hexpand">1</property>
+                <property name="invisible-char">●</property>
+                <property name="activates-default">1</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">0</property>
+                  <property name="column-span">3</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_album">
+                <property name="focusable">1</property>
+                <property name="invisible-char">●</property>
+                <property name="activates-default">1</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">1</property>
+                  <property name="column-span">3</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="album_label">
+                <property name="label" translatable="1">Albu_m:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_album</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">1</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="artist_label">
+                <property name="label" translatable="1">_Artist:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_artist</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">0</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="genre_label">
+                <property name="label" translatable="1">_Genre:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_genre</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">4</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_genre">
+                <property name="focusable">1</property>
+                <property name="invisible-char">●</property>
+                <property name="activates-default">1</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">4</property>
+                  <property name="column-span">3</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="rating_label">
+                <property name="label" translatable="1">_Rating:</property>
+                <property name="use-underline">1</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">6</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox" id="song_info_rating_container">
+                <property name="halign">start</property>
+                <property name="valign">center</property>
+                <property name="orientation">vertical</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">6</property>
+                  <property name="column-span">3</property>
+                </layout>
+                <child>
+                  <placeholder />
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="year_label">
+                <property name="label" translatable="1">_Year:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_year</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">5</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_year">
+                <property name="focusable">1</property>
+                <property name="invisible-char">●</property>
+                <property name="activates-default">1</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">5</property>
+                  <property name="column-span">3</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="discn_label">
+                <property name="label" translatable="1">_Disc number:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_disc_cur</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">8</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_disc_cur">
+                <property name="focusable">1</property>
+                <property name="invisible-char">●</property>
+                <property name="activates-default">1</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">8</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="album_artist_label">
+                <property name="label" translatable="1">Album a_rtist:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_album_artist</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">2</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_album_artist">
+                <property name="focusable">1</property>
+                <property name="invisible-char">●</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">2</property>
+                  <property name="column-span">3</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="composer_label">
+                <property name="label" translatable="1">_Composer:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_composer</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">3</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_composer">
+                <property name="focusable">1</property>
+                <property name="invisible-char">●</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">3</property>
+                  <property name="column-span">3</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="disc_total_label">
+                <property name="label" translatable="1">of</property>
+                <layout>
+                  <property name="column">2</property>
+                  <property name="row">8</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_disc_total">
+                <property name="focusable">1</property>
+                <layout>
+                  <property name="column">3</property>
+                  <property name="row">8</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="track_total_label">
+                <property name="label" translatable="1">_Track count:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_track_total</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">7</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_track_total">
+                <property name="focusable">1</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">7</property>
+                  <property name="column-span">3</property>
+                </layout>
+              </object>
+            </child>
+          </object>
+        </property>
+        <property name="tab">
+          <object class="GtkLabel" id="label1">
+            <property name="label" translatable="1">Basic</property>
+            <property name="use-underline">1</property>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkNotebookPage">
+        <property name="position">1</property>
+        <property name="child">
+          <object class="GtkGrid" id="song_info_sorting">
+            <property name="margin-start">6</property>
+            <property name="margin-end">6</property>
+            <property name="margin-top">6</property>
+            <property name="margin-bottom">6</property>
+            <property name="row-spacing">6</property>
+            <property name="column-spacing">12</property>
+            <child>
+              <object class="GtkEntry" id="song_info_artist_sortname">
+                <property name="focusable">1</property>
+                <property name="hexpand">1</property>
+                <property name="invisible-char">●</property>
+                <property name="activates-default">1</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">0</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_album_sortname">
+                <property name="focusable">1</property>
+                <property name="invisible-char">●</property>
+                <property name="activates-default">1</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">1</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="album_sortname_label">
+                <property name="label" translatable="1">Albu_m sort order:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_album_sortname</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">1</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="artist_sortname_label">
+                <property name="label" translatable="1">_Artist sort order:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_artist_sortname</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">0</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="album_artist_sortname_label">
+                <property name="label" translatable="1">Album a_rtist sort order:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_album_artist_sortname</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">2</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_album_artist_sortname">
+                <property name="focusable">1</property>
+                <property name="invisible-char">●</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">2</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="composer_sortname_label">
+                <property name="label" translatable="1">_Composer sort order:</property>
+                <property name="use-underline">1</property>
+                <property name="mnemonic-widget">song_info_composer_sortname</property>
+                <property name="xalign">0</property>
+                <layout>
+                  <property name="column">0</property>
+                  <property name="row">3</property>
+                </layout>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="song_info_composer_sortname">
+                <property name="focusable">1</property>
+                <property name="invisible-char">●</property>
+                <layout>
+                  <property name="column">1</property>
+                  <property name="row">3</property>
+                </layout>
+              </object>
+            </child>
+          </object>
+        </property>
+        <property name="tab">
+          <object class="GtkLabel" id="label2">
+            <property name="label" translatable="1">Sorting</property>
+          </object>
+        </property>
+      </object>
+    </child>
+  </object>
+</interface>

@@ -94,7 +94,11 @@ typedef enum
 
 struct _EggWrapBox
 {
+#if GTK_MAJOR_VERSION >= 4
+  GtkWidget parent;
+#else
   GtkContainer container;
+#endif
 
   /*< private >*/
   EggWrapBoxPrivate *priv;
@@ -102,7 +106,11 @@ struct _EggWrapBox
 
 struct _EggWrapBoxClass
 {
+#if GTK_MAJOR_VERSION >= 4
+  GtkWidgetClass parent_class;
+#else
   GtkContainerClass parent_class;
+#endif
 };
 
 GType                 egg_wrap_box_get_type                  (void) G_GNUC_CONST;
@@ -148,6 +156,9 @@ void                  egg_wrap_box_insert_child              (EggWrapBox        
 void                  egg_wrap_box_reorder_child             (EggWrapBox           *box,
                                                               GtkWidget            *widget,
                                                               guint                 index);
+
+void                  egg_wrap_box_remove_child              (EggWrapBox           *box,
+                                                              GtkWidget            *widget);
 
 G_END_DECLS
 

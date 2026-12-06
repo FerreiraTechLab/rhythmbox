@@ -834,26 +834,28 @@ rb_playlist_manager_set_automatic_playlist (RBPlaylistManager *mgr,
 }
 
 static void
+destroy_playlist_dialog (GtkDialog *dialog)
+{
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
+	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
+}
+
+static void
 new_automatic_playlist_response_cb (GtkDialog *dialog, int response, RBPlaylistManager *mgr)
 {
-	RBSource *playlist;
-
-	switch (response) {
-	case GTK_RESPONSE_NONE:
-	case GTK_RESPONSE_CLOSE:
-		break;
-
-	default:
-		playlist = rb_playlist_manager_new_playlist (mgr, _("New Playlist"), TRUE);
+	if (response == GTK_RESPONSE_OK) {
+		RBSource *playlist = rb_playlist_manager_new_playlist (mgr, _("New Playlist"), TRUE);
 
 		rb_playlist_manager_set_automatic_playlist (mgr,
 							    RB_AUTO_PLAYLIST_SOURCE (playlist),
 							    RB_QUERY_CREATOR (dialog));
 		rb_playlist_manager_set_dirty (mgr, TRUE);
-		break;
 	}
 
-	gtk_widget_destroy (GTK_WIDGET (dialog));
+	destroy_playlist_dialog (dialog);
 }
 
 static void
@@ -863,12 +865,18 @@ new_auto_playlist_action_cb (GSimpleAction *action, GVariant *parameter, gpointe
 	GtkWidget *creator;
 
 	creator = rb_query_creator_new (mgr->priv->db);
-	gtk_widget_show_all (creator);
+	g_signal_connect_object (creator, "response",
+				 G_CALLBACK (new_automatic_playlist_response_cb), mgr, 0);
+#if GTK_MAJOR_VERSION >= 4
+	GtkWindow *window = NULL;
 
-	g_signal_connect (creator,
-			  "response",
-			  G_CALLBACK (new_automatic_playlist_response_cb),
-			  mgr);
+	g_object_get (mgr->priv->shell, "window", &window, NULL);
+	gtk_window_set_transient_for (GTK_WINDOW (creator), window);
+	g_clear_object (&window);
+	gtk_window_present (GTK_WINDOW (creator));
+#else
+	gtk_widget_show_all (creator);
+#endif
 }
 
 typedef struct {
@@ -884,7 +892,7 @@ cleanup_edit_data (EditAutoPlaylistData *data)
 {
 	g_signal_handler_disconnect (data->playlist, data->playlist_deleted_id);
 	g_signal_handler_disconnect (data->creator, data->creator_response_id);
-	gtk_widget_destroy (GTK_WIDGET (data->creator));
+	destroy_playlist_dialog (GTK_DIALOG (data->creator));
 	g_free (data);
 }
 
@@ -944,6 +952,15 @@ edit_auto_playlist_action_cb (GSimpleAction *action, GVariant *parameter, gpoint
 		rhythmdb_query_free (query);
 		g_free (sort_key);
 
+		if (creator == NULL)
+			return;
+#if GTK_MAJOR_VERSION >= 4
+		GtkWindow *window = NULL;
+
+		g_object_get (mgr->priv->shell, "window", &window, NULL);
+		gtk_window_set_transient_for (GTK_WINDOW (creator), window);
+		g_clear_object (&window);
+#endif
 		data = g_new0 (EditAutoPlaylistData, 1);
 		data->mgr = mgr;
 		data->playlist = playlist;
@@ -1032,6 +1049,14 @@ load_playlist_response_cb (GtkDialog *dialog,
 	char *escaped_file = NULL;
 	GError *error = NULL;
 
+#if GTK_MAJOR_VERSION >= 4
+	if (response_id == GTK_RESPONSE_ACCEPT) {
+		g_autoptr(GFile) file = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (dialog));
+		if (file != NULL)
+			escaped_file = g_file_get_uri (file);
+	}
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	if (response_id != GTK_RESPONSE_ACCEPT) {
 		gtk_widget_destroy (GTK_WIDGET (dialog));
 		return;
@@ -1040,6 +1065,7 @@ load_playlist_response_cb (GtkDialog *dialog,
 	escaped_file = gtk_file_chooser_get_uri (GTK_FILE_CHOOSER (dialog));
 
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 
 	if (escaped_file == NULL)
 		return;
@@ -1083,6 +1109,10 @@ load_playlist_action_cb (GSimpleAction *action, GVariant *parameter, gpointer da
 	gtk_file_chooser_add_filter (GTK_FILE_CHOOSER (dialog), filter);
 	gtk_file_chooser_add_filter (GTK_FILE_CHOOSER (dialog), filter_all);
 	gtk_file_chooser_set_filter (GTK_FILE_CHOOSER (dialog), filter);
+#if GTK_MAJOR_VERSION >= 4
+	g_object_unref (filter);
+	g_object_unref (filter_all);
+#endif
 
 	g_signal_connect_object (dialog, "response",
 				 G_CALLBACK (load_playlist_response_cb), mgr, 0);
@@ -1090,27 +1120,46 @@ load_playlist_action_cb (GSimpleAction *action, GVariant *parameter, gpointer da
 	g_object_unref (window);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static int
+get_export_format_index (GtkFileChooser *chooser)
+{
+	GtkFileFilter *filter = gtk_file_chooser_get_filter (chooser);
+
+	return filter == NULL ? 0 : GPOINTER_TO_INT (g_object_get_data (G_OBJECT (filter), "rb-export-format"));
+}
+#endif
+
 static void
 save_playlist_response_cb (GtkDialog *dialog,
 			   int response_id,
 			   RBSource *source)
 {
-	char *file = NULL;
-	GtkWidget *menu;
+	g_autofree char *file = NULL;
 	gint index;
 	RBPlaylistExportType export_type = RB_PLAYLIST_EXPORT_TYPE_UNKNOWN;
 
+#if GTK_MAJOR_VERSION >= 4
+	if (response_id != GTK_RESPONSE_ACCEPT) {
+		destroy_playlist_dialog (dialog);
+		return;
+	}
+
+	g_autoptr(GFile) selected = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (dialog));
+	if (selected != NULL)
+		file = g_file_get_uri (selected);
+	index = get_export_format_index (GTK_FILE_CHOOSER (dialog));
+#else
 	if (response_id != GTK_RESPONSE_OK) {
-		gtk_widget_destroy (GTK_WIDGET (dialog));
+		destroy_playlist_dialog (dialog);
 		return;
 	}
 
 	file = gtk_file_chooser_get_uri (GTK_FILE_CHOOSER (dialog));
+	index = gtk_combo_box_get_active (GTK_COMBO_BOX (g_object_get_data (G_OBJECT (dialog), "export-menu")));
+#endif
 	if (file == NULL || file[0] == '\0')
 		return;
-
-	menu = g_object_get_data (G_OBJECT(dialog), "export-menu");
-	index = gtk_combo_box_get_active (GTK_COMBO_BOX (menu));
 
 	/* by extension selected */
 	if (index <= 0) {
@@ -1135,14 +1184,17 @@ save_playlist_response_cb (GtkDialog *dialog,
 		rb_error_dialog (NULL, _("Couldn't save playlist"), _("Unsupported file extension given."));
 	} else {
 		rb_playlist_source_save_playlist (RB_PLAYLIST_SOURCE (source), file, export_type);
-		gtk_widget_destroy (GTK_WIDGET (dialog));
+		destroy_playlist_dialog (dialog);
 	}
-
-	g_free (file);
 }
 
+#if GTK_MAJOR_VERSION >= 4
 static void
-export_set_extension_cb (GtkWidget* widget, GtkDialog *dialog)
+export_set_extension_cb (GtkFileChooser *chooser, GParamSpec *pspec, gpointer data)
+#else
+static void
+export_set_extension_cb (GtkWidget *widget, GtkFileChooser *chooser)
+#endif
 {
 	gint index;
 	gchar *text;
@@ -1151,7 +1203,11 @@ export_set_extension_cb (GtkWidget* widget, GtkDialog *dialog)
 	gchar *basename;
 	GString *basename_str;
 
+#if GTK_MAJOR_VERSION >= 4
+	index = get_export_format_index (chooser);
+#else
 	index = gtk_combo_box_get_active (GTK_COMBO_BOX (widget));
+#endif
 	if (index <= 0)
 		return;
 
@@ -1159,7 +1215,11 @@ export_set_extension_cb (GtkWidget* widget, GtkDialog *dialog)
 	if (extension == NULL)
 		return;
 
-	text = gtk_file_chooser_get_filename (GTK_FILE_CHOOSER (dialog));
+#if GTK_MAJOR_VERSION >= 4
+	text = gtk_file_chooser_get_current_name (chooser);
+#else
+	text = gtk_file_chooser_get_filename (chooser);
+#endif
 	if (text == NULL || text[0] == '\0') {
 		g_free (text);
 		return;
@@ -1174,7 +1234,7 @@ export_set_extension_cb (GtkWidget* widget, GtkDialog *dialog)
 	g_free (text);
 
 	g_string_append_printf (basename_str, ".%s", extension);
-	gtk_file_chooser_set_current_name (GTK_FILE_CHOOSER (dialog), basename_str->str);
+	gtk_file_chooser_set_current_name (chooser, basename_str->str);
 	g_string_free (basename_str, TRUE);
 }
 
@@ -1199,6 +1259,36 @@ filter_get_export_filter_label (RBPlaylistExportFilter *efilter)
 	return g_string_free (str, FALSE);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+setup_format_filters (GtkFileChooser *chooser)
+{
+	GtkFileFilter *filter = gtk_file_filter_new ();
+	int i;
+
+	gtk_file_filter_set_name (filter, _("By extension"));
+	gtk_file_filter_add_pattern (filter, "*");
+	gtk_file_chooser_add_filter (chooser, filter);
+	gtk_file_chooser_set_filter (chooser, filter);
+	g_object_unref (filter);
+
+	for (i = 0; i < G_N_ELEMENTS (playlist_formats); i++) {
+		g_autofree char *label = filter_get_export_filter_label (&playlist_formats[i]);
+		int j;
+
+		filter = gtk_file_filter_new ();
+		gtk_file_filter_set_name (filter, label);
+		for (j = 0; playlist_formats[i].extensions[j] != NULL; j++) {
+			g_autofree char *pattern = g_strconcat ("*.", playlist_formats[i].extensions[j], NULL);
+			gtk_file_filter_add_pattern (filter, pattern);
+		}
+		g_object_set_data (G_OBJECT (filter), "rb-export-format", GINT_TO_POINTER (i + 1));
+		gtk_file_chooser_add_filter (chooser, filter);
+		g_object_unref (filter);
+	}
+	g_signal_connect (chooser, "notify::filter", G_CALLBACK (export_set_extension_cb), NULL);
+}
+#else
 static void
 setup_format_menu (GtkWidget* menu, GtkWidget *dialog)
 {
@@ -1224,24 +1314,36 @@ setup_format_menu (GtkWidget* menu, GtkWidget *dialog)
 				 "changed", G_CALLBACK (export_set_extension_cb),
 				 dialog, 0);
 }
+#endif
 
 void
 rb_playlist_manager_save_playlist_file (RBPlaylistManager *mgr, RBSource *source)
 {
-	GtkBuilder *builder;
 	GtkWidget *dialog;
+#if GTK_MAJOR_VERSION >= 4
+	g_autoptr(GtkWindow) window = NULL;
+#else
+	GtkBuilder *builder;
 	GtkWidget *menu;
+#endif
 	char *name;
 	char *tmp;
 
 	g_return_if_fail (RB_IS_PLAYLIST_SOURCE (source));
 
+#if GTK_MAJOR_VERSION >= 4
+	g_object_get (mgr->priv->shell, "window", &window, NULL);
+	dialog = rb_file_chooser_new (_("Save Playlist"), window, GTK_FILE_CHOOSER_ACTION_SAVE, FALSE);
+	setup_format_filters (GTK_FILE_CHOOSER (dialog));
+#else
 	builder = rb_builder_load ("playlist-save.ui", mgr);
 	dialog = GTK_WIDGET (gtk_builder_get_object (builder, "playlist_save_dialog"));
 
 	menu = GTK_WIDGET (gtk_builder_get_object (builder, "playlist_format_menu"));
 	setup_format_menu (menu, dialog);
 	g_object_set_data (G_OBJECT (dialog), "export-menu", menu);
+	gtk_combo_box_set_active (GTK_COMBO_BOX (menu), 0);
+#endif
 
 	g_object_get (source, "name", &name, NULL);
 	tmp = g_strconcat (name, ".pls", NULL);
@@ -1249,13 +1351,13 @@ rb_playlist_manager_save_playlist_file (RBPlaylistManager *mgr, RBSource *source
 	g_free (tmp);
 	g_free (name);
 
-	/* FIXME: always has "by extension" as default (it should probably remember the last selection) */
-	gtk_combo_box_set_active (GTK_COMBO_BOX (menu), 0);
 	g_signal_connect_object (dialog, "response",
 				 G_CALLBACK (save_playlist_response_cb),
 				 source, 0);
 
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (builder);
+#endif
 }
 
 static void

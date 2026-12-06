@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkBox" id="library_vbox">
+    <property name="valign">start</property>
+    <property name="orientation">vertical</property>
+    <property name="spacing">18</property>
+    <child>
+      <object class="GtkBox" id="vbox11">
+        <property name="valign">center</property>
+        <property name="orientation">vertical</property>
+        <property name="spacing">6</property>
+        <child>
+          <object class="GtkLabel" id="library_location_label">
+            <property name="valign">center</property>
+            <property name="label" translatable="1">Library Location</property>
+            <property name="xalign">0</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="hbox14">
+            <property name="vexpand">1</property>
+            <property name="spacing">6</property>
+            <child>
+              <object class="GtkLabel" id="label20">
+                <property name="halign">center</property>
+                <property name="label">    </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox" id="vbox12">
+                <property name="hexpand">1</property>
+                <property name="orientation">vertical</property>
+                <property name="spacing">3</property>
+                <child>
+                  <object class="GtkBox" id="hbox15">
+                    <property name="valign">center</property>
+                    <property name="spacing">6</property>
+                    <child>
+                      <object class="GtkLabel" id="label25">
+                        <property name="halign">center</property>
+                        <property name="label" translatable="1">_Music files are placed in:</property>
+                        <property name="use_underline">1</property>
+                        <property name="mnemonic_widget">library_location_entry</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkEntry" id="library_location_entry">
+                        <property name="hexpand">1</property>
+                        <property name="focusable">1</property>
+                        <property name="invisible_char">●</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="library_location_button">
+                        <property name="halign">center</property>
+                        <property name="focusable">1</property>
+                        <property name="receives_default">1</property>
+                        <child>
+                          <object class="GtkBox" id="hbox16">
+                            <property name="spacing">2</property>
+                            <child>
+                              <object class="GtkImage" id="image1">
+                                <property name="halign">center</property>
+                                <property name="icon_name">folder</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="label21">
+                                <property name="halign">center</property>
+                                <property name="label" translatable="1">_Browse...</property>
+                                <property name="use_underline">1</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkCheckButton" id="watch_library_check">
+                    <property name="valign">center</property>
+                    <property name="label" translatable="1">_Watch my library for new files</property>
+                    <property name="focusable">1</property>
+                    <property name="use_underline">1</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="library_structure_vbox">
+        <property name="vexpand">1</property>
+        <property name="orientation">vertical</property>
+        <property name="spacing">6</property>
+        <child>
+          <object class="GtkLabel" id="library_structure_label">
+            <property name="valign">center</property>
+            <property name="label" translatable="1">Library Structure</property>
+            <property name="use_underline">1</property>
+            <property name="xalign">0</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="hbox17">
+            <property name="vexpand">1</property>
+            <property name="spacing">6</property>
+            <child>
+              <object class="GtkLabel" id="label23">
+                <property name="halign">center</property>
+                <property name="label">    </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkGrid" id="grid1">
+                <property name="hexpand">1</property>
+                <property name="row_spacing">6</property>
+                <property name="column_spacing">6</property>
+                <child>
+                  <object class="GtkLabel" id="layout_path_menu_label">
+                    <property name="hexpand">1</property>
+                    <property name="label" translatable="1">F_older hierarchy:</property>
+                    <property name="use_underline">1</property>
+                    <property name="xalign">0</property>
+                    <layout>
+                      <property name="column">0</property>
+                      <property name="row">0</property>
+                    </layout>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="layout_filename_menu_label">
+                    <property name="hexpand">1</property>
+                    <property name="label" translatable="1">_File name:</property>
+                    <property name="use_underline">1</property>
+                    <property name="xalign">0</property>
+                    <layout>
+                      <property name="column">0</property>
+                      <property name="row">1</property>
+                    </layout>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="preferred_format_menu_label">
+                    <property name="hexpand">1</property>
+                    <property name="label" translatable="1">_Preferred format:</property>
+                    <property name="use_underline">1</property>
+                    <property name="xalign">0</property>
+                    <property name="yalign">0</property>
+                    <layout>
+                      <property name="column">0</property>
+                      <property name="row">3</property>
+                    </layout>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="layout_example_label">
+                    <property name="label" translatable="1">Artist/Artist - Album/Artist (Album) - 01 - Title.ogg</property>
+                    <property name="xalign">0</property>
+                    <layout>
+                      <property name="column">1</property>
+                      <property name="row">2</property>
+                    </layout>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox" id="layout_path_menu_box">
+                    <layout>
+                      <property name="column">1</property>
+                      <property name="row">0</property>
+                    </layout>
+                    <child>
+                      <placeholder />
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox" id="layout_filename_menu_box">
+                    <layout>
+                      <property name="column">1</property>
+                      <property name="row">1</property>
+                    </layout>
+                    <child>
+                      <placeholder />
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="blank">
+                    <property name="hexpand">1</property>
+                    <layout>
+                      <property name="column">0</property>
+                      <property name="row">2</property>
+                    </layout>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkGrid" id="encoding_settings_holder">
+                    <child>
+                      <placeholder />
+                    </child>
+                    <child>
+                      <placeholder />
+                    </child>
+                    <child>
+                      <placeholder />
+                    </child>
+                    <child>
+                      <placeholder />
+                    </child>
+                    <child>
+                      <placeholder />
+                    </child>
+                    <child>
+                      <placeholder />
+                    </child>
+                    <child>
+                      <placeholder />
+                    </child>
+                    <child>
+                      <placeholder />
+                    </child>
+                    <child>
+                      <placeholder />
+                    </child>
+                    <layout>
+                      <property name="column">1</property>
+                      <property name="row">3</property>
+                    </layout>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <property name="margin-start">12</property>
+    <property name="margin-end">12</property>
+    <property name="margin-top">12</property>
+    <property name="margin-bottom">12</property>
+  </object>
+</interface>

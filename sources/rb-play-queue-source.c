@@ -127,6 +127,10 @@ struct _RBPlayQueueSourcePrivate
 
 	GMenu *popup;
 	GMenu *sidepane_popup;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *popover;
+	GtkWidget *sidepane_popover;
+#endif
 
 	guint update_count_idle_id;
 };
@@ -177,6 +181,10 @@ rb_play_queue_source_dispose (GObject *object)
 		}
 		g_object_unref (priv->bus);
 	}
+#if GTK_MAJOR_VERSION >= 4
+	g_clear_pointer (&priv->popover, gtk_widget_unparent);
+	g_clear_pointer (&priv->sidepane_popover, gtk_widget_unparent);
+#endif
 
 	G_OBJECT_CLASS (rb_play_queue_source_parent_class)->dispose (object);
 }
@@ -439,7 +447,9 @@ impl_show_entry_view_popup (RBPlaylistSource *source,
 			    gboolean over_entry)
 {
 	RBPlayQueueSourcePrivate *priv = RB_PLAY_QUEUE_SOURCE_GET_PRIVATE (source);
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *menu;
+#endif
 	GMenu *popup;
 	RBApplication *app;
 
@@ -452,6 +462,10 @@ impl_show_entry_view_popup (RBPlaylistSource *source,
 	app = RB_APPLICATION (g_application_get_default ());
 	rb_menu_update_link (popup, "rb-playlist-menu-link", rb_application_get_shared_menu (app, "playlist-page-menu"));
 
+#if GTK_MAJOR_VERSION >= 4
+	rb_widget_popup_menu (view == priv->sidebar ? &priv->sidepane_popover : &priv->popover,
+			      G_MENU_MODEL (popup), GTK_WIDGET (view));
+#else
 	menu = gtk_menu_new_from_model (G_MENU_MODEL (popup));
 	gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (source), NULL);
 	gtk_menu_popup (GTK_MENU (menu),
@@ -461,6 +475,7 @@ impl_show_entry_view_popup (RBPlaylistSource *source,
 			NULL,
 			3,
 			gtk_get_current_event_time ());
+#endif
 }
 
 static void
@@ -606,9 +621,13 @@ queue_properties_action_cb (GSimpleAction *action, GVariant *parameters, gpointe
 	g_return_if_fail (priv->sidebar != NULL);
 
 	song_info = rb_song_info_new (RB_SOURCE (source), priv->sidebar);
-	if (song_info)
+	if (song_info) {
+#if GTK_MAJOR_VERSION >= 4
+		gtk_window_present (GTK_WINDOW (song_info));
+#else
 		gtk_widget_show_all (song_info);
-	else
+#endif
+	} else
 		rb_debug ("failed to create dialog, or no selection!");
 }
 

@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkBox" id="gpodder-account-prefs">
+    <property name="margin-start">12</property>
+    <property name="margin-end">12</property>
+    <property name="margin-top">12</property>
+    <property name="margin-bottom">12</property>
+    <property name="orientation">vertical</property>
+    <property name="spacing">18</property>
+    <child>
+      <object class="GtkLabel">
+        <property name="label" translatable="1">Podcast synchronization settings</property>
+        <property name="xalign">0</property>
+        <attributes>
+          <attribute name="weight" value="bold" />
+        </attributes>
+      </object>
+    </child>
+    <child>
+      <object class="GtkLabel">
+        <property name="valign">center</property>
+        <property name="label" translatable="1">Synchronize your podcast subscriptions across devices
+using a service that implements the gpodder.net API.</property>
+        <property name="wrap">1</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkCheckButton" id="sync_subscriptions">
+        <property name="label" translatable="1">Synchronize subscriptions</property>
+        <property name="focusable">1</property>
+        <property name="tooltip-text" translatable="1">If enabled, your podcast subscriptions will be synchronized between your podcast applications</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkCheckButton" id="sync_episode_actions">
+        <property name="label" translatable="1">Synchronize episode actions</property>
+        <property name="focusable">1</property>
+        <property name="tooltip-text" translatable="1">If enabled, playback and download actions will be synchronized between your podcast applications</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkGrid">
+        <property name="margin-start">8</property>
+        <property name="margin-end">8</property>
+        <property name="row-spacing">6</property>
+        <property name="column-spacing">6</property>
+        <child>
+          <object class="GtkEntry" id="server_url_entry">
+            <property name="focusable">1</property>
+            <property name="hexpand">1</property>
+            <layout>
+              <property name="column">1</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkEntry" id="username_entry">
+            <property name="focusable">1</property>
+            <property name="hexpand">0</property>
+            <layout>
+              <property name="column">1</property>
+              <property name="row">1</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkEntry" id="password_entry">
+            <property name="focusable">1</property>
+            <property name="hexpand">0</property>
+            <property name="visibility">0</property>
+            <property name="invisible-char">•</property>
+            <layout>
+              <property name="column">1</property>
+              <property name="row">2</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel">
+            <property name="halign">start</property>
+            <property name="margin-start">12</property>
+            <property name="label" translatable="1">Server URL</property>
+            <layout>
+              <property name="column">0</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel">
+            <property name="halign">start</property>
+            <property name="margin-start">12</property>
+            <property name="label" translatable="1">Username</property>
+            <layout>
+              <property name="column">0</property>
+              <property name="row">1</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel">
+            <property name="halign">start</property>
+            <property name="margin-start">12</property>
+            <property name="label" translatable="1">Password</property>
+            <layout>
+              <property name="column">0</property>
+              <property name="row">2</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkButton" id="test_login_button">
+            <property name="label" translatable="1">Test Login</property>
+            <property name="focusable">1</property>
+            <property name="receives-default">1</property>
+            <layout>
+              <property name="column">1</property>
+              <property name="row">3</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="login_status">
+            <layout>
+              <property name="column">1</property>
+              <property name="row">4</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="login_status_message">
+            <layout>
+              <property name="column">1</property>
+              <property name="row">5</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <placeholder />
+        </child>
+        <child>
+          <placeholder />
+        </child>
+        <child>
+          <placeholder />
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>

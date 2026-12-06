@@ -102,6 +102,7 @@ rb_locale_dir (void)
 const char *
 rb_file (const char *filename)
 {
+	const char *data_dir;
 	char *ret;
 	int i;
 
@@ -110,6 +111,16 @@ rb_file (const char *filename)
 	ret = g_hash_table_lookup (files, filename);
 	if (ret != NULL)
 		return ret;
+
+	data_dir = g_getenv ("RHYTHMBOX_DATA_DIR");
+	if (data_dir != NULL && data_dir[0] != '\0') {
+		ret = g_build_filename (data_dir, filename, NULL);
+		if (g_file_test (ret, G_FILE_TEST_EXISTS)) {
+			g_hash_table_insert (files, g_strdup (filename), ret);
+			return ret;
+		}
+		g_free (ret);
+	}
 
 	for (i = 0; installed_paths[i] != NULL; i++) {
 		ret = g_strconcat (installed_paths[i], filename, NULL);

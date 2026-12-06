@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkBox" id="sync-state-ui">
+    <property name="valign">start</property>
+    <property name="orientation">vertical</property>
+    <property name="spacing">12</property>
+    <child>
+      <object class="GtkLabel" id="sync-before-label">
+        <property name="label" translatable="1">Current contents</property>
+        <property name="xalign">0</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="sync-before-container">
+        <property name="orientation">vertical</property>
+        <child>
+          <placeholder />
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkLabel" id="sync-after-label">
+        <property name="label" translatable="1">Contents after sync</property>
+        <property name="xalign">0</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="sync-after-container">
+        <property name="orientation">vertical</property>
+        <child>
+          <placeholder />
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkGrid" id="grid1">
+        <property name="column_homogeneous">1</property>
+        <child>
+          <object class="GtkLabel" id="label2">
+            <property name="label" translatable="1">Added files:</property>
+            <property name="xalign">0</property>
+            <layout>
+              <property name="column">0</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="label3">
+            <property name="label" translatable="1">Removed files:</property>
+            <property name="xalign">0</property>
+            <layout>
+              <property name="column">2</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="added-tracks">
+            <property name="xalign">0</property>
+            <layout>
+              <property name="column">1</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="removed-tracks">
+            <property name="xalign">0</property>
+            <layout>
+              <property name="column">3</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+      </object>
+    </child>
+    <property name="margin-start">6</property>
+    <property name="margin-end">6</property>
+    <property name="margin-top">6</property>
+    <property name="margin-bottom">6</property>
+  </object>
+</interface>

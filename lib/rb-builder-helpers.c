@@ -78,6 +78,10 @@ rb_builder_load (const char *file, gpointer user_data)
 
 	builder = gtk_builder_new ();
 	gtk_builder_set_translation_domain (builder, GETTEXT_PACKAGE);
+#if GTK_MAJOR_VERSION >= 4
+	if (user_data != NULL)
+		gtk_builder_set_current_object (builder, G_OBJECT (user_data));
+#endif
 	if (resource != NULL) {
 		if (gtk_builder_add_from_resource (builder, resource, &error) == 0) {
 			g_warning ("Error loading GtkBuilder resource %s; %s", resource, error->message);
@@ -90,7 +94,9 @@ rb_builder_load (const char *file, gpointer user_data)
 		}
 	}
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_builder_connect_signals (builder, user_data);
+#endif
 
 	g_free (resource);
 	return builder;
@@ -191,3 +197,37 @@ rb_combo_box_hyphen_separator_func (GtkTreeModel *model,
 	return (strcmp (s, "-") == 0);
 }
 
+
+#if GTK_MAJOR_VERSION >= 4
+void
+rb_widget_popup_menu (GtkWidget **popover, GMenuModel *menu, GtkWidget *anchor)
+{
+	GtkNative *native = gtk_widget_get_native (anchor);
+	GdkSeat *seat = gdk_display_get_default_seat (gtk_widget_get_display (anchor));
+	GdkDevice *pointer = seat != NULL ? gdk_seat_get_pointer (seat) : NULL;
+	GdkRectangle position = { gtk_widget_get_width (anchor) / 2, gtk_widget_get_height (anchor) / 2, 1, 1 };
+	double x, y;
+
+	if (native != NULL && pointer != NULL &&
+	    gdk_device_get_surface_at_position (pointer, &x, &y) == gtk_native_get_surface (native)) {
+		graphene_point_t point;
+		double offset_x, offset_y;
+
+		gtk_native_get_surface_transform (native, &offset_x, &offset_y);
+		point = GRAPHENE_POINT_INIT (x + offset_x, y + offset_y);
+		if (gtk_widget_compute_point (GTK_WIDGET (native), anchor, &point, &point) &&
+		    point.x >= 0 && point.x < gtk_widget_get_width (anchor) &&
+		    point.y >= 0 && point.y < gtk_widget_get_height (anchor)) {
+			position.x = point.x;
+			position.y = point.y;
+		}
+	}
+
+	if (*popover == NULL) {
+		*popover = gtk_popover_menu_new_from_model (menu);
+		gtk_widget_set_parent (*popover, anchor);
+	}
+	gtk_popover_set_pointing_to (GTK_POPOVER (*popover), &position);
+	gtk_popover_popup (GTK_POPOVER (*popover));
+}
+#endif

@@ -101,6 +101,13 @@ static void egg_wrap_box_set_property         (GObject             *object,
                                                GParamSpec          *pspec);
 
 /* GtkWidgetClass */
+#if GTK_MAJOR_VERSION >= 4
+static void egg_wrap_box_size_allocate        (GtkWidget *widget, int width, int height, int baseline);
+static void egg_wrap_box_measure              (GtkWidget *widget, GtkOrientation orientation, int for_size,
+                                               int *minimum, int *natural, int *minimum_baseline, int *natural_baseline);
+static void egg_wrap_box_snapshot             (GtkWidget *widget, GtkSnapshot *snapshot);
+static void egg_wrap_box_dispose              (GObject *object);
+#else
 static void egg_wrap_box_size_allocate        (GtkWidget           *widget,
                                                GtkAllocation       *allocation);
 
@@ -124,6 +131,7 @@ static void egg_wrap_box_get_child_property   (GtkContainer        *container,
                                                GValue              *value,
                                                GParamSpec          *pspec);
 static GType egg_wrap_box_child_type          (GtkContainer        *container);
+#endif
 
 
 /* GtkWidget      */
@@ -144,8 +152,13 @@ static void egg_wrap_box_get_preferred_width_for_height (GtkWidget           *bo
                                                          gint                *natural_height);
 
 
+#if GTK_MAJOR_VERSION >= 4
+G_DEFINE_TYPE_WITH_CODE (EggWrapBox, egg_wrap_box, GTK_TYPE_WIDGET,
+                         G_IMPLEMENT_INTERFACE (GTK_TYPE_ORIENTABLE, NULL))
+#else
 G_DEFINE_TYPE_WITH_CODE (EggWrapBox, egg_wrap_box, GTK_TYPE_CONTAINER,
                          G_IMPLEMENT_INTERFACE (GTK_TYPE_ORIENTABLE, NULL))
+#endif
 
 
 #define ORIENTATION_SPREADING(box)					\
@@ -165,13 +178,20 @@ egg_wrap_box_class_init (EggWrapBoxClass *class)
 {
   GObjectClass      *gobject_class    = G_OBJECT_CLASS (class);
   GtkWidgetClass    *widget_class     = GTK_WIDGET_CLASS (class);
+#if GTK_MAJOR_VERSION < 4
   GtkContainerClass *container_class  = GTK_CONTAINER_CLASS (class);
+#endif
 
   gobject_class->get_property         = egg_wrap_box_get_property;
   gobject_class->set_property         = egg_wrap_box_set_property;
 
   widget_class->size_allocate         = egg_wrap_box_size_allocate;
   widget_class->get_request_mode      = egg_wrap_box_get_request_mode;
+#if GTK_MAJOR_VERSION >= 4
+  gobject_class->dispose              = egg_wrap_box_dispose;
+  widget_class->measure               = egg_wrap_box_measure;
+  widget_class->snapshot              = egg_wrap_box_snapshot;
+#else
   widget_class->get_preferred_width   = egg_wrap_box_get_preferred_width;
   widget_class->get_preferred_height  = egg_wrap_box_get_preferred_height;
   widget_class->get_preferred_height_for_width = egg_wrap_box_get_preferred_height_for_width;
@@ -184,6 +204,7 @@ egg_wrap_box_class_init (EggWrapBoxClass *class)
   container_class->set_child_property = egg_wrap_box_set_child_property;
   container_class->get_child_property = egg_wrap_box_get_child_property;
   gtk_container_class_handle_border_width (container_class);
+#endif
 
   /* GObjectClass properties */
   g_object_class_override_property (gobject_class, PROP_ORIENTATION, "orientation");
@@ -303,6 +324,7 @@ egg_wrap_box_class_init (EggWrapBoxClass *class)
                                                      0,
                                                      GTK_PARAM_READWRITE));
 
+#if GTK_MAJOR_VERSION < 4
   /* GtkContainerClass child properties */
 
   /**
@@ -318,6 +340,7 @@ egg_wrap_box_class_init (EggWrapBoxClass *class)
                                                P_("The packing options to use for this child"),
                                                EGG_TYPE_WRAP_BOX_PACKING, 0,
                                                GTK_PARAM_READWRITE));
+#endif
 
   g_type_class_add_private (class, sizeof (EggWrapBoxPrivate));
 }
@@ -338,8 +361,56 @@ egg_wrap_box_init (EggWrapBox *box)
   priv->vertical_spacing     = 0;
   priv->children             = NULL;
 
+#if GTK_MAJOR_VERSION < 4
   gtk_widget_set_has_window (GTK_WIDGET (box), FALSE);
+#endif
 }
+
+#if GTK_MAJOR_VERSION >= 4
+static void
+egg_wrap_box_dispose (GObject *object)
+{
+  EggWrapBox *box = EGG_WRAP_BOX (object);
+
+  while (box->priv->children != NULL)
+    {
+      EggWrapBoxChild *child = box->priv->children->data;
+      egg_wrap_box_remove_child (box, child->widget);
+    }
+
+  G_OBJECT_CLASS (egg_wrap_box_parent_class)->dispose (object);
+}
+
+static void
+egg_wrap_box_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
+{
+  GtkWidget *child;
+
+  for (child = gtk_widget_get_first_child (widget); child; child = gtk_widget_get_next_sibling (child))
+    gtk_widget_snapshot_child (widget, child, snapshot);
+}
+
+static void
+egg_wrap_box_measure (GtkWidget *widget, GtkOrientation orientation, int for_size,
+                      int *minimum, int *natural, int *minimum_baseline, int *natural_baseline)
+{
+  if (orientation == GTK_ORIENTATION_HORIZONTAL)
+    {
+      if (for_size < 0)
+        egg_wrap_box_get_preferred_width (widget, minimum, natural);
+      else
+        egg_wrap_box_get_preferred_width_for_height (widget, for_size, minimum, natural);
+    }
+  else
+    {
+      if (for_size < 0)
+        egg_wrap_box_get_preferred_height (widget, minimum, natural);
+      else
+        egg_wrap_box_get_preferred_height_for_width (widget, for_size, minimum, natural);
+    }
+  *minimum_baseline = *natural_baseline = -1;
+}
+#endif
 
 /*****************************************************
  *                  GObectClass                      *
@@ -479,6 +550,30 @@ get_visible_expand_children (EggWrapBox     *box,
   return expand_children;
 }
 
+static void
+measure_child (GtkWidget *child, GtkOrientation orientation, int for_size,
+               int *minimum, int *natural)
+{
+#if GTK_MAJOR_VERSION >= 4
+  gtk_widget_measure (child, orientation, for_size, minimum, natural, NULL, NULL);
+#else
+  if (orientation == GTK_ORIENTATION_HORIZONTAL)
+    {
+      if (for_size < 0)
+        gtk_widget_get_preferred_width (child, minimum, natural);
+      else
+        gtk_widget_get_preferred_width_for_height (child, for_size, minimum, natural);
+    }
+  else
+    {
+      if (for_size < 0)
+        gtk_widget_get_preferred_height (child, minimum, natural);
+      else
+        gtk_widget_get_preferred_height_for_width (child, for_size, minimum, natural);
+    }
+#endif
+}
+
 /* Used in columned modes where all items share at least their
  * equal widths or heights
  */
@@ -502,9 +597,11 @@ get_average_item_size (EggWrapBox      *box,
         continue;
 
       if (orientation == GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_get_preferred_width (child->widget, &child_min, &child_nat);
+        measure_child (child->widget, GTK_ORIENTATION_HORIZONTAL,
+                       -1, &child_min, &child_nat);
       else
-        gtk_widget_get_preferred_height (child->widget, &child_min, &child_nat);
+        measure_child (child->widget, GTK_ORIENTATION_VERTICAL,
+                       -1, &child_min, &child_nat);
 
       max_min_size = MAX (max_min_size, child_min);
       max_nat_size = MAX (max_nat_size, child_nat);
@@ -541,13 +638,11 @@ get_largest_size_for_opposing_orientation (EggWrapBox         *box,
         continue;
 
       if (orientation == GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_get_preferred_height_for_width (child->widget,
-                                                         item_size,
-                                                         &child_min, &child_nat);
+        measure_child (child->widget, GTK_ORIENTATION_VERTICAL,
+                       item_size, &child_min, &child_nat);
       else
-        gtk_widget_get_preferred_width_for_height (child->widget,
-                                                   item_size,
-                                                   &child_min, &child_nat);
+        measure_child (child->widget, GTK_ORIENTATION_HORIZONTAL,
+                       item_size, &child_min, &child_nat);
 
       max_min_size = MAX (max_min_size, child_min);
       max_nat_size = MAX (max_nat_size, child_nat);
@@ -597,13 +692,11 @@ get_largest_size_for_line_in_opposing_orientation (EggWrapBox       *box,
         }
 
       if (orientation == GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_get_preferred_height_for_width (child->widget,
-                                                   this_item_size,
-                                                   &child_min, &child_nat);
+        measure_child (child->widget, GTK_ORIENTATION_VERTICAL,
+                       this_item_size, &child_min, &child_nat);
       else
-        gtk_widget_get_preferred_width_for_height (child->widget,
-                                                   this_item_size,
-                                                   &child_min, &child_nat);
+        measure_child (child->widget, GTK_ORIENTATION_HORIZONTAL,
+                       this_item_size, &child_min, &child_nat);
 
       max_min_size = MAX (max_min_size, child_min);
       max_nat_size = MAX (max_nat_size, child_nat);
@@ -663,9 +756,11 @@ get_largest_size_for_free_line_in_opposing_orientation (EggWrapBox      *box,
         continue;
 
       if (orientation == GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_get_preferred_width (child->widget, NULL, &child_size);
+        measure_child (child->widget, GTK_ORIENTATION_HORIZONTAL,
+                       -1, NULL, &child_size);
       else
-        gtk_widget_get_preferred_height (child->widget, NULL, &child_size);
+        measure_child (child->widget, GTK_ORIENTATION_VERTICAL,
+                       -1, NULL, &child_size);
 
       if (i > 0)
         child_size += spacing;
@@ -694,13 +789,11 @@ get_largest_size_for_free_line_in_opposing_orientation (EggWrapBox      *box,
 
       requested.data = child;
       if (orientation == GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_get_preferred_width (child->widget,
-                                        &requested.minimum_size,
-                                        &requested.natural_size);
+        measure_child (child->widget, GTK_ORIENTATION_HORIZONTAL,
+                       -1, &requested.minimum_size, &requested.natural_size);
       else
-        gtk_widget_get_preferred_height (child->widget,
-                                         &requested.minimum_size,
-                                         &requested.natural_size);
+        measure_child (child->widget, GTK_ORIENTATION_VERTICAL,
+                       -1, &requested.minimum_size, &requested.natural_size);
 
       if (i > 0)
         size -= spacing;
@@ -763,13 +856,11 @@ get_largest_size_for_free_line_in_opposing_orientation (EggWrapBox      *box,
         }
 
       if (orientation == GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_get_preferred_height_for_width (child->widget,
-                                                   sizes[i].minimum_size,
-                                                   &child_min, &child_nat);
+        measure_child (child->widget, GTK_ORIENTATION_VERTICAL,
+                       sizes[i].minimum_size, &child_min, &child_nat);
       else
-        gtk_widget_get_preferred_width_for_height (child->widget,
-                                                   sizes[i].minimum_size,
-                                                   &child_min, &child_nat);
+        measure_child (child->widget, GTK_ORIENTATION_HORIZONTAL,
+                       sizes[i].minimum_size, &child_min, &child_nat);
 
       max_min_size = MAX (max_min_size, child_min);
       max_nat_size = MAX (max_nat_size, child_nat);
@@ -801,10 +892,12 @@ allocate_child (EggWrapBox      *box,
                 gint             line_size)
 {
   EggWrapBoxPrivate  *priv   = box->priv;
-  GtkAllocation       widget_allocation;
+  GtkAllocation       widget_allocation = { 0 };
   GtkAllocation       child_allocation;
 
+#if GTK_MAJOR_VERSION < 4
   gtk_widget_get_allocation (GTK_WIDGET (box), &widget_allocation);
+#endif
 
   if (priv->orientation == GTK_ORIENTATION_HORIZONTAL)
     {
@@ -821,7 +914,13 @@ allocate_child (EggWrapBox      *box,
       child_allocation.height = item_size;
     }
 
+#if GTK_MAJOR_VERSION >= 4
+  child_allocation.width = MAX (0, child_allocation.width);
+  child_allocation.height = MAX (0, child_allocation.height);
+  gtk_widget_size_allocate (child->widget, &child_allocation, -1);
+#else
   gtk_widget_size_allocate (child->widget, &child_allocation);
+#endif
 }
 
 /* fit_aligned_item_requests() helper */
@@ -850,11 +949,11 @@ gather_aligned_item_requests (EggWrapBox       *box,
         continue;
 
       if (orientation == GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_get_preferred_width (child->widget,
-                                        &child_min, &child_nat);
+        measure_child (child->widget, GTK_ORIENTATION_HORIZONTAL,
+                       -1, &child_min, &child_nat);
       else
-        gtk_widget_get_preferred_height (child->widget,
-                                         &child_min, &child_nat);
+        measure_child (child->widget, GTK_ORIENTATION_VERTICAL,
+                       -1, &child_min, &child_nat);
 
       /* Get the index and push it over for the last line when spreading to the end */
       position = i % line_length;
@@ -925,8 +1024,12 @@ typedef struct {
 } AllocatedLine;
 
 static void
+#if GTK_MAJOR_VERSION >= 4
+egg_wrap_box_size_allocate (GtkWidget *widget, int width, int height, int baseline)
+#else
 egg_wrap_box_size_allocate (GtkWidget     *widget,
                             GtkAllocation *allocation)
+#endif
 {
   EggWrapBox         *box  = EGG_WRAP_BOX (widget);
   EggWrapBoxPrivate  *priv = box->priv;
@@ -934,7 +1037,15 @@ egg_wrap_box_size_allocate (GtkWidget     *widget,
   EggWrapBoxSpreading item_spreading;
   EggWrapBoxSpreading line_spreading;
 
+#if GTK_MAJOR_VERSION >= 4
+  GtkAllocation child_space = { 0, 0, width, height };
+  GtkAllocation *allocation = &child_space;
+#else
   gtk_widget_set_allocation (widget, allocation);
+#endif
+
+  if (get_visible_children (box) == 0)
+    return;
 
   min_items = MAX (1, priv->minimum_line_children);
 
@@ -979,7 +1090,7 @@ egg_wrap_box_size_allocate (GtkWidget     *widget,
       get_average_item_size (box, priv->orientation, &min_item_size, &nat_item_size);
 
       /* By default wrap at the natural item width */
-      line_length = avail_size / (nat_item_size + item_spacing);
+      line_length = avail_size / MAX (1, nat_item_size + item_spacing);
 
       /* After the above aproximation, check if we cant fit one more on the line */
       if (line_length * item_spacing + (line_length + 1) * nat_item_size <= avail_size)
@@ -1409,12 +1520,20 @@ egg_wrap_box_size_allocate (GtkWidget     *widget,
 /*****************************************************
  *                GtkContainerClass                  *
  *****************************************************/
+#if GTK_MAJOR_VERSION < 4
 static void
 egg_wrap_box_add (GtkContainer *container,
                   GtkWidget    *widget)
 {
   egg_wrap_box_insert_child (EGG_WRAP_BOX (container), widget, -1, 0);
 }
+
+static void
+egg_wrap_box_remove (GtkContainer *container, GtkWidget *widget)
+{
+  egg_wrap_box_remove_child (EGG_WRAP_BOX (container), widget);
+}
+#endif
 
 static gint
 find_child_in_list (EggWrapBoxChild *child_in_list,
@@ -1423,14 +1542,17 @@ find_child_in_list (EggWrapBoxChild *child_in_list,
   return (child_in_list->widget == search) ? 0 : -1;
 }
 
-static void
-egg_wrap_box_remove (GtkContainer *container,
-                     GtkWidget    *widget)
+void
+egg_wrap_box_remove_child (EggWrapBox *box,
+                           GtkWidget  *widget)
 {
-  EggWrapBox        *box = EGG_WRAP_BOX (container);
-  EggWrapBoxPrivate *priv   = box->priv;
+  EggWrapBoxPrivate *priv;
   GList             *list;
 
+  g_return_if_fail (EGG_IS_WRAP_BOX (box));
+  g_return_if_fail (GTK_IS_WIDGET (widget));
+
+  priv = box->priv;
   list = g_list_find_custom (priv->children, widget,
                              (GCompareFunc)find_child_in_list);
 
@@ -1439,16 +1561,16 @@ egg_wrap_box_remove (GtkContainer *container,
       EggWrapBoxChild *child = list->data;
       gboolean was_visible = gtk_widget_get_visible (widget);
 
-      gtk_widget_unparent (widget);
-
       g_slice_free (EggWrapBoxChild, child);
       priv->children = g_list_delete_link (priv->children, list);
+      gtk_widget_unparent (widget);
 
-      if (was_visible && gtk_widget_get_visible (GTK_WIDGET (container)))
-        gtk_widget_queue_resize (GTK_WIDGET (container));
+      if (was_visible && gtk_widget_get_visible (GTK_WIDGET (box)))
+        gtk_widget_queue_resize (GTK_WIDGET (box));
     }
 }
 
+#if GTK_MAJOR_VERSION < 4
 static void
 egg_wrap_box_forall (GtkContainer *container,
                      gboolean      include_internals,
@@ -1539,6 +1661,8 @@ egg_wrap_box_get_child_property (GtkContainer    *container,
     }
 }
 
+#endif
+
 /*****************************************************
  *                 size requests                     *
  *****************************************************/
@@ -1591,11 +1715,11 @@ get_largest_line_length (EggWrapBox      *box,
             continue;
 
           if (orientation == GTK_ORIENTATION_HORIZONTAL)
-            gtk_widget_get_preferred_width (child->widget,
-                                            &child_min, &child_nat);
+            measure_child (child->widget, GTK_ORIENTATION_HORIZONTAL,
+                       -1, &child_min, &child_nat);
           else /* GTK_ORIENTATION_VERTICAL */
-            gtk_widget_get_preferred_height (child->widget,
-                                             &child_min, &child_nat);
+            measure_child (child->widget, GTK_ORIENTATION_VERTICAL,
+                       -1, &child_min, &child_nat);
 
           line_min += child_min;
           line_nat += child_nat;
@@ -1651,11 +1775,11 @@ get_largest_aligned_line_length (EggWrapBox      *box,
 	continue;
 
       if (orientation == GTK_ORIENTATION_HORIZONTAL)
-	gtk_widget_get_preferred_width (child->widget,
-                                        &child_min, &child_nat);
+	measure_child (child->widget, GTK_ORIENTATION_HORIZONTAL,
+                       -1, &child_min, &child_nat);
       else /* GTK_ORIENTATION_VERTICAL */
-	gtk_widget_get_preferred_height (child->widget,
-                                         &child_min, &child_nat);
+	measure_child (child->widget, GTK_ORIENTATION_VERTICAL,
+                       -1, &child_min, &child_nat);
 
       aligned_item_sizes[i % line_length].minimum_size = 
 	MAX (aligned_item_sizes[i % line_length].minimum_size, child_min);
@@ -1764,8 +1888,8 @@ egg_wrap_box_get_preferred_width (GtkWidget           *widget,
       /* Return the width for the minimum height */
       gint min_height;
 
-      GTK_WIDGET_GET_CLASS (widget)->get_preferred_height (widget, &min_height, NULL);
-      GTK_WIDGET_GET_CLASS (widget)->get_preferred_width_for_height (widget, min_height,
+      egg_wrap_box_get_preferred_height (widget, &min_height, NULL);
+      egg_wrap_box_get_preferred_width_for_height (widget, min_height,
                                                                            &min_width, &nat_width);
 
     }
@@ -1796,8 +1920,8 @@ egg_wrap_box_get_preferred_height (GtkWidget           *widget,
       /* Return the height for the minimum width */
       gint min_width;
 
-      GTK_WIDGET_GET_CLASS (widget)->get_preferred_width (widget, &min_width, NULL);
-      GTK_WIDGET_GET_CLASS (widget)->get_preferred_height_for_width (widget, min_width,
+      egg_wrap_box_get_preferred_width (widget, &min_width, NULL);
+      egg_wrap_box_get_preferred_height_for_width (widget, min_width,
                                                                            &min_height, &nat_height);
     }
   else /* GTK_ORIENTATION_VERTICAL */
@@ -1893,7 +2017,7 @@ egg_wrap_box_get_preferred_height_for_width (GtkWidget           *widget,
       n_children = get_visible_children (box);
 
       /* Make sure its no smaller than the minimum */
-      GTK_WIDGET_GET_CLASS (widget)->get_preferred_width (widget, &min_width, NULL);
+      egg_wrap_box_get_preferred_width (widget, &min_width, NULL);
 
       avail_size  = MAX (width, min_width);
 
@@ -1906,7 +2030,7 @@ egg_wrap_box_get_preferred_height_for_width (GtkWidget           *widget,
           get_average_item_size (box, GTK_ORIENTATION_HORIZONTAL, &min_item_width, &nat_item_width);
 
           /* By default wrap at the natural item width */
-          line_length = avail_size / (nat_item_width + priv->horizontal_spacing);
+          line_length = avail_size / MAX (1, nat_item_width + priv->horizontal_spacing);
 
           /* After the above aproximation, check if we cant fit one more on the line */
           if (line_length * priv->horizontal_spacing + (line_length + 1) * nat_item_width <= avail_size)
@@ -2034,7 +2158,7 @@ egg_wrap_box_get_preferred_height_for_width (GtkWidget           *widget,
   else /* GTK_ORIENTATION_VERTICAL */
     {
       /* Return the minimum height */
-      GTK_WIDGET_GET_CLASS (widget)->get_preferred_height (widget, &min_height, &nat_height);
+      egg_wrap_box_get_preferred_height (widget, &min_height, &nat_height);
     }
 
   if (minimum_height)
@@ -2065,7 +2189,7 @@ egg_wrap_box_get_preferred_width_for_height (GtkWidget           *widget,
   if (priv->orientation == GTK_ORIENTATION_HORIZONTAL)
     {
       /* Return the minimum width */
-      GTK_WIDGET_GET_CLASS (widget)->get_preferred_width (widget, &min_width, &nat_width);
+      egg_wrap_box_get_preferred_width (widget, &min_width, &nat_width);
     }
   else /* GTK_ORIENTATION_VERTICAL */
     {
@@ -2074,7 +2198,7 @@ egg_wrap_box_get_preferred_width_for_height (GtkWidget           *widget,
       n_children = get_visible_children (box);
 
       /* Make sure its no smaller than the minimum */
-      GTK_WIDGET_GET_CLASS (widget)->get_preferred_height (widget, &min_height, NULL);
+      egg_wrap_box_get_preferred_height (widget, &min_height, NULL);
 
       avail_size  = MAX (height, min_height);
 
@@ -2087,7 +2211,7 @@ egg_wrap_box_get_preferred_width_for_height (GtkWidget           *widget,
           get_average_item_size (box, GTK_ORIENTATION_VERTICAL, &min_item_height, &nat_item_height);
 
           /* By default wrap at the natural item width */
-          line_length = avail_size / (nat_item_height + priv->vertical_spacing);
+          line_length = avail_size / MAX (1, nat_item_height + priv->vertical_spacing);
 
           /* After the above aproximation, check if we cant fit one more on the line */
           if (line_length * priv->vertical_spacing + (line_length + 1) * nat_item_height <= avail_size)
@@ -2250,6 +2374,17 @@ egg_wrap_box_new (EggWrapAllocationMode mode,
                                     "horizontal-spacing", horizontal_spacing,
                                     NULL);
 }
+
+#if GTK_MAJOR_VERSION >= 4
+static void
+position_child (EggWrapBox *box, EggWrapBoxChild *child)
+{
+  GList *link = g_list_find (box->priv->children, child);
+  EggWrapBoxChild *previous = link->prev ? link->prev->data : NULL;
+
+  gtk_widget_insert_after (child->widget, GTK_WIDGET (box), previous ? previous->widget : NULL);
+}
+#endif
 
 /**
  * egg_wrap_box_set_allocation_mode:
@@ -2584,6 +2719,7 @@ egg_wrap_box_insert_child (EggWrapBox        *box,
 
   g_return_if_fail (EGG_IS_WRAP_BOX (box));
   g_return_if_fail (GTK_IS_WIDGET (widget));
+  g_return_if_fail (gtk_widget_get_parent (widget) == NULL);
 
   priv = box->priv;
 
@@ -2597,7 +2733,11 @@ egg_wrap_box_insert_child (EggWrapBox        *box,
 
   priv->children = g_list_insert (priv->children, child, index);
 
+#if GTK_MAJOR_VERSION >= 4
+  position_child (box, child);
+#else
   gtk_widget_set_parent (widget, GTK_WIDGET (box));
+#endif
 }
 
 /**
@@ -2631,6 +2771,9 @@ egg_wrap_box_reorder_child (EggWrapBox *box,
       child = list->data;
       priv->children = g_list_delete_link (priv->children, list);
       priv->children = g_list_insert (priv->children, child, index);
+#if GTK_MAJOR_VERSION >= 4
+      position_child (box, child);
+#endif
 
       gtk_widget_queue_resize (GTK_WIDGET (box));
     }

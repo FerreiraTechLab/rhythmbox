@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkAdjustment" id="preampadjustment">
+    <property name="lower">-15</property>
+    <property name="upper">25</property>
+    <property name="step-increment">0.10000000000000001</property>
+    <property name="page-increment">5</property>
+    <property name="page-size">10</property>
+  </object>
+  <object class="GtkListStore" id="replaygainmodemodel">
+    <columns>
+      <column type="gchararray" />
+      <column type="gchararray" />
+    </columns>
+    <data>
+      <row>
+        <col id="0" translatable="yes">Radio (equal loudness for all tracks)</col>
+        <col id="1">radio</col>
+      </row>
+      <row>
+        <col id="0" translatable="yes">Album (ideal loudness for all tracks)</col>
+        <col id="1">album</col>
+      </row>
+    </data>
+  </object>
+  <object class="GtkBox" id="replaygain-prefs">
+    <property name="orientation">vertical</property>
+    <property name="spacing">18</property>
+    <child>
+      <object class="GtkLabel" id="headerlabel">
+        <property name="label" translatable="1">ReplayGain preferences</property>
+        <property name="xalign">0</property>
+        <attributes>
+          <attribute name="weight" value="bold" />
+        </attributes>
+      </object>
+    </child>
+    <child>
+      <object class="GtkGrid" id="grid1">
+        <property name="margin-start">8</property>
+        <property name="margin-end">8</property>
+        <property name="row-spacing">6</property>
+        <property name="column-spacing">6</property>
+        <child>
+          <object class="GtkLabel" id="label3">
+            <property name="label" translatable="1">ReplayGain _mode:</property>
+            <property name="use-underline">1</property>
+            <property name="xalign">0</property>
+            <layout>
+              <property name="column">0</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="preamplabel">
+            <property name="label" translatable="1">_Pre-amp:</property>
+            <property name="use-underline">1</property>
+            <property name="xalign">0</property>
+            <layout>
+              <property name="column">0</property>
+              <property name="row">1</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkCheckButton" id="limiter">
+            <property name="label" translatable="1">_Apply compression to prevent clipping</property>
+            <property name="focusable">1</property>
+            <property name="use-underline">1</property>
+            <layout>
+              <property name="column">0</property>
+              <property name="row">2</property>
+              <property name="column-span">2</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkComboBox" id="replaygainmode">
+            <property name="model">replaygainmodemodel</property>
+            <child>
+              <object class="GtkCellRendererText" id="cellrenderertext2" />
+              <attributes>
+                <attribute name="text">0</attribute>
+              </attributes>
+            </child>
+            <layout>
+              <property name="column">1</property>
+              <property name="row">0</property>
+            </layout>
+          </object>
+        </child>
+        <child>
+          <object class="GtkScale" id="preamp">
+            <property name="draw-value">1</property>
+            <property name="focusable">1</property>
+            <property name="hexpand">1</property>
+            <property name="adjustment">preampadjustment</property>
+            <layout>
+              <property name="column">1</property>
+              <property name="row">1</property>
+            </layout>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkLinkButton" id="linkbutton">
+        <property name="label" translatable="1">Learn more about ReplayGain</property>
+        <property name="focusable">1</property>
+        <property name="receives-default">1</property>
+        <property name="has-tooltip">1</property>
+        <property name="uri">http://wiki.hydrogenaud.io/index.php/ReplayGain</property>
+      </object>
+    </child>
+  </object>
+</interface>

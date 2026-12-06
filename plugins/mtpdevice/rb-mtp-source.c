@@ -1496,6 +1496,23 @@ impl_delete_entries	(RBMediaPlayerSource *source,
 	rhythmdb_commit (db);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+mtp_name_focus_left (GtkEventControllerFocus *controller, RBMediaPlayerSource *source)
+{
+	GtkWidget *entry = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (controller));
+
+	g_object_set (source, "name", gtk_editable_get_text (GTK_EDITABLE (entry)), NULL);
+}
+#else
+static gboolean
+mtp_name_focus_out (GtkWidget *entry, GdkEventFocus *event, RBMediaPlayerSource *source)
+{
+	g_object_set (source, "name", gtk_entry_get_text (GTK_ENTRY (entry)), NULL);
+	return FALSE;
+}
+#endif
+
 static void
 impl_show_properties (RBMediaPlayerSource *source, GtkWidget *info_box, GtkWidget *notebook)
 {
@@ -1513,20 +1530,40 @@ impl_show_properties (RBMediaPlayerSource *source, GtkWidget *info_box, GtkWidge
 	GString *str;
 
 	g_object_get (source, "plugin", &plugin, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load_plugin_file (G_OBJECT (plugin), "mtp-info-gtk4.ui", NULL);
+#else
 	builder = rb_builder_load_plugin_file (G_OBJECT (plugin), "mtp-info.ui", NULL);
+#endif
 	g_object_unref (plugin);
 
 	/* 'basic' tab stuff */
 
 	widget = GTK_WIDGET (gtk_builder_get_object (builder, "mtp-basic-info"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (info_box), widget);
+#else
 	gtk_box_pack_start (GTK_BOX (info_box), widget, TRUE, TRUE, 0);
+#endif
 
 	widget = GTK_WIDGET (gtk_builder_get_object (builder, "entry-mtp-name"));
 	g_object_get (source, "name", &device_name, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_editable_set_text (GTK_EDITABLE (widget), device_name);
+#else
 	gtk_entry_set_text (GTK_ENTRY (widget), device_name);
+#endif
 	g_free (device_name);
-	g_signal_connect (widget, "focus-out-event",
-			  (GCallback)rb_mtp_source_name_changed_cb, source);
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkEventController *focus = gtk_event_controller_focus_new ();
+
+		g_signal_connect_object (focus, "leave", G_CALLBACK (mtp_name_focus_left), source, 0);
+		gtk_widget_add_controller (widget, focus);
+	}
+#else
+	g_signal_connect_object (widget, "focus-out-event", G_CALLBACK (mtp_name_focus_out), source, 0);
+#endif
 
 	num_podcasts = 0;
 	g_hash_table_iter_init (&iter, priv->entry_map);

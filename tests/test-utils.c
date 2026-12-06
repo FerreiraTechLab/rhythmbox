@@ -37,8 +37,11 @@
 #include "rb-util.h"
 
 static gboolean init_in_tests;
+#if GTK_MAJOR_VERSION < 4
 static int argc_;
 static char **argv_;
+#endif
+static GMainLoop *signal_loop;
 
 void
 init_once (gboolean test)
@@ -46,15 +49,21 @@ init_once (gboolean test)
 	if (test != init_in_tests)
 		return;
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_init ();
+#else
 	gtk_init (&argc_, &argv_);
+#endif
 }
 
 void
 init_setup (SRunner *runner, int argc, char **argv)
 {
 	init_in_tests = (srunner_fork_status (runner) == CK_FORK);
+#if GTK_MAJOR_VERSION < 4
 	argc_ = argc;
 	argv_ = argv;
+#endif
 }
 
 void
@@ -66,8 +75,8 @@ start_test_case (void)
 void
 end_step (void)
 {
-	while (gtk_events_pending ())
-		gtk_main_iteration_do (FALSE);
+	while (g_main_context_iteration (NULL, FALSE))
+		;
 	fprintf (stderr, "----------------------------------------------------------------\n");
 }
 
@@ -94,8 +103,8 @@ mark_signal (void)
 	} else {
 		rb_debug ("got signal '%s'", sig_name);
 		signaled = TRUE;
-		if (waiting)
-			gtk_main_quit ();
+		if (signal_loop != NULL)
+			g_main_loop_quit (signal_loop);
 	}
 }
 
@@ -122,9 +131,13 @@ void
 wait_for_signal (void)
 {
 	if (!signaled) {
+		g_autoptr(GMainLoop) loop = g_main_loop_new (NULL, FALSE);
+
 		rb_debug ("waiting for signal '%s'", sig_name);
 		waiting = TRUE;
-		gtk_main ();
+		signal_loop = loop;
+		g_main_loop_run (loop);
+		signal_loop = NULL;
 	} else {
 		rb_debug ("no need to wait for signal '%s', already received", sig_name);
 	}
@@ -166,16 +179,24 @@ idle_unref (gpointer data)
 	return FALSE;
 }
 
+static void
+shutdown_complete (gpointer data, GObject *object)
+{
+	g_main_loop_quit (data);
+}
+
 void
 test_rhythmdb_shutdown (void)
 {
+	g_autoptr(GMainLoop) loop = g_main_loop_new (NULL, FALSE);
+
 	ck_assert_msg (db != NULL, "failed to shutdown DB");
 	rhythmdb_shutdown (db);
 
 	/* release the reference, and wait until after finalisation */
-	g_object_weak_ref (G_OBJECT (db), (GWeakNotify)gtk_main_quit, NULL);
+	g_object_weak_ref (G_OBJECT (db), shutdown_complete, loop);
 	g_idle_add (idle_unref, db);
-	gtk_main ();
+	g_main_loop_run (loop);
 	db = NULL;
 }
 

@@ -52,6 +52,10 @@
 
 #include <glib/gi18n.h>
 #include <gtk/gtk.h>
+#if GTK_MAJOR_VERSION >= 4
+#include <libpeas/peas.h>
+#include "rb-plugin-configurable.h"
+#endif
 
 #include "rb-file-helpers.h"
 #include "rb-shell-preferences.h"
@@ -66,9 +70,11 @@ static void rb_shell_preferences_class_init (RBShellPreferencesClass *klass);
 static void rb_shell_preferences_init (RBShellPreferences *shell_preferences);
 static void impl_finalize (GObject *object);
 static void impl_dispose (GObject *object);
+#if GTK_MAJOR_VERSION < 4
 static gboolean rb_shell_preferences_window_delete_cb (GtkWidget *window,
 				                       GdkEventAny *event,
 				                       RBShellPreferences *shell_preferences);
+#endif
 static void rb_shell_preferences_response_cb (GtkDialog *dialog,
 				              int response_id,
 				              RBShellPreferences *shell_preferences);
@@ -147,10 +153,24 @@ rb_shell_preferences_class_init (RBShellPreferencesClass *klass)
 	g_type_class_add_private (klass, sizeof (RBShellPreferencesPrivate));
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+help_opened_cb (GObject *window, GAsyncResult *result, gpointer data)
+{
+	g_autoptr(GError) error = NULL;
+	if (!gtk_show_uri_full_finish (GTK_WINDOW (window), result, &error))
+		rb_error_dialog (GTK_WINDOW (window), _("Couldn't display help"), "%s", error->message);
+}
+#endif
+
 static void
 help_cb (GtkWidget *widget,
 	 RBShellPreferences *shell_preferences)
 {
+#if GTK_MAJOR_VERSION >= 4
+	gtk_show_uri_full (GTK_WINDOW (shell_preferences), "help:rhythmbox/prefs", GDK_CURRENT_TIME,
+			   NULL, help_opened_cb, NULL);
+#else
 	GError *error = NULL;
 
 	gtk_show_uri (gtk_widget_get_screen (widget),
@@ -165,6 +185,7 @@ help_cb (GtkWidget *widget,
 
 		g_error_free (error);
 	}
+#endif
 }
 
 static void
@@ -179,10 +200,14 @@ rb_shell_preferences_init (RBShellPreferences *shell_preferences)
 							       RB_TYPE_SHELL_PREFERENCES,
 							       RBShellPreferencesPrivate);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_set_hide_on_close (GTK_WINDOW (shell_preferences), TRUE);
+#else
 	g_signal_connect_object (shell_preferences,
 				 "delete_event",
 				 G_CALLBACK (rb_shell_preferences_window_delete_cb),
 				 shell_preferences, 0);
+#endif
 	g_signal_connect_object (shell_preferences,
 				 "response",
 				 G_CALLBACK (rb_shell_preferences_response_cb),
@@ -203,18 +228,28 @@ rb_shell_preferences_init (RBShellPreferences *shell_preferences)
 	gtk_window_set_resizable (GTK_WINDOW (shell_preferences), FALSE);
 
 	shell_preferences->priv->notebook = GTK_WIDGET (gtk_notebook_new ());
-	gtk_container_set_border_width (GTK_CONTAINER (shell_preferences->priv->notebook), 5);
-
 	content_area = gtk_dialog_get_content_area (GTK_DIALOG (shell_preferences));
+#if GTK_MAJOR_VERSION >= 4
+	g_object_set (shell_preferences->priv->notebook,
+		      "margin-start", 10, "margin-end", 10, "margin-top", 10, "margin-bottom", 10,
+		      "vexpand", TRUE, NULL);
+	gtk_box_append (GTK_BOX (content_area), shell_preferences->priv->notebook);
+#else
+	gtk_container_set_border_width (GTK_CONTAINER (shell_preferences->priv->notebook), 5);
 	gtk_container_add (GTK_CONTAINER (content_area),
 			   shell_preferences->priv->notebook);
 
 	gtk_container_set_border_width (GTK_CONTAINER (shell_preferences), 5);
+#endif
 	gtk_box_set_spacing (GTK_BOX (content_area), 2);
 
 	shell_preferences->priv->source_settings = g_settings_new ("org.gnome.rhythmbox.sources");
 
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load ("general-prefs-gtk4.ui", shell_preferences);
+#else
 	builder = rb_builder_load ("general-prefs.ui", shell_preferences);
+#endif
 
 	rb_builder_boldify_label (builder, "visible_columns_label");
 
@@ -238,10 +273,21 @@ rb_shell_preferences_init (RBShellPreferences *shell_preferences)
 	/* browser options */
 	rb_builder_boldify_label (builder, "browser_views_label");
 
+#if GTK_MAJOR_VERSION >= 4
+	const char *const view_ids[] = { "library_browser_views_radio", "radio2", "radio3" };
+	for (i = 0; i < G_N_ELEMENTS (view_ids); i++) {
+		tmp = GTK_WIDGET (gtk_builder_get_object (builder, view_ids[i]));
+		shell_preferences->priv->browser_views_group = g_slist_append (shell_preferences->priv->browser_views_group, tmp);
+		g_signal_connect_object (tmp, "toggled",
+					 G_CALLBACK (rb_shell_preferences_browser_views_activated_cb),
+					 shell_preferences, 0);
+	}
+#else
 	tmp = GTK_WIDGET (gtk_builder_get_object (builder, "library_browser_views_radio"));
 	shell_preferences->priv->browser_views_group =
 		g_slist_reverse (g_slist_copy (gtk_radio_button_get_group
 					       (GTK_RADIO_BUTTON (tmp))));
+#endif
 
 	gtk_notebook_append_page (GTK_NOTEBOOK (shell_preferences->priv->notebook),
 				  GTK_WIDGET (gtk_builder_get_object (builder, "general_vbox")),
@@ -265,7 +311,11 @@ rb_shell_preferences_init (RBShellPreferences *shell_preferences)
 		GTK_WIDGET (gtk_builder_get_object (builder, "plugin_box"));
 
 	g_object_unref (builder);
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load ("playback-prefs-gtk4.ui", shell_preferences);
+#else
 	builder = rb_builder_load ("playback-prefs.ui", shell_preferences);
+#endif
 
 	/* playback preferences */
 	rb_builder_boldify_label (builder, "backend_label");
@@ -340,10 +390,10 @@ impl_dispose (GObject *object)
 static void
 impl_finalize (GObject *object)
 {
-	/*RBShellPreferences *shell_preferences = RB_SHELL_PREFERENCES (object);*/
+	RBShellPreferences *prefs = RB_SHELL_PREFERENCES (object);
 
-	/* anything to do here? */
-
+	g_slist_free (prefs->priv->browser_views_group);
+	g_hash_table_unref (prefs->priv->column_checks);
 	G_OBJECT_CLASS (rb_shell_preferences_parent_class)->finalize (object);
 }
 
@@ -385,6 +435,131 @@ rb_shell_preferences_append_view_page (RBShellPreferences *prefs,
 	rb_shell_preferences_append_page (prefs, name, widget);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+sync_plugin_button (PeasEngine *engine, GParamSpec *pspec, GtkCheckButton *button)
+{
+	PeasPluginInfo *info = g_object_get_data (G_OBJECT (button), "rb-plugin-info");
+
+	gtk_check_button_set_active (button, peas_plugin_info_is_loaded (info));
+	gtk_widget_set_sensitive (GTK_WIDGET (button), peas_plugin_info_is_available (info, NULL));
+}
+
+static void
+plugin_toggled_cb (GtkCheckButton *button, PeasEngine *engine)
+{
+	PeasPluginInfo *info = g_object_get_data (G_OBJECT (button), "rb-plugin-info");
+	gboolean active = gtk_check_button_get_active (button);
+
+	if (active == peas_plugin_info_is_loaded (info))
+		return;
+
+	if (active)
+		peas_engine_load_plugin (engine, info);
+	else
+		peas_engine_unload_plugin (engine, info);
+
+	sync_plugin_button (engine, NULL, button);
+}
+
+static void
+plugin_unloaded_cb (PeasEngine *engine, PeasPluginInfo *info, GtkWindow *dialog)
+{
+	if (g_object_get_data (G_OBJECT (dialog), "rb-plugin-info") == info)
+		gtk_window_destroy (dialog);
+}
+
+static void
+configure_plugin_cb (GtkButton *button, PeasEngine *engine)
+{
+	PeasPluginInfo *info = g_object_get_data (G_OBJECT (button), "rb-plugin-info");
+	GtkWindow *parent = GTK_WINDOW (gtk_widget_get_root (GTK_WIDGET (button)));
+	g_autoptr(GObject) extension = NULL;
+	GtkWidget *content;
+	GtkWidget *dialog;
+
+	extension = peas_engine_create_extension (engine, info, RB_TYPE_PLUGIN_CONFIGURABLE, NULL);
+	if (extension == NULL)
+		return;
+
+	content = rb_plugin_configurable_create_configure_widget (RB_PLUGIN_CONFIGURABLE (extension));
+	if (content == NULL)
+		return;
+
+	dialog = gtk_dialog_new_with_buttons (peas_plugin_info_get_name (info), parent,
+					      GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+					      _("_Close"), GTK_RESPONSE_CLOSE, NULL);
+	g_object_set_data_full (G_OBJECT (dialog), "rb-plugin-config", g_steal_pointer (&extension), g_object_unref);
+	g_object_set_data (G_OBJECT (dialog), "rb-plugin-info", info);
+	if (g_object_is_floating (content))
+		g_object_ref_sink (content);
+	gtk_box_append (GTK_BOX (gtk_dialog_get_content_area (GTK_DIALOG (dialog))), content);
+	g_object_unref (content);
+	g_signal_connect_swapped (dialog, "response", G_CALLBACK (gtk_window_destroy), dialog);
+	g_signal_connect_object (engine, "unload-plugin", G_CALLBACK (plugin_unloaded_cb), dialog, 0);
+	gtk_window_present (GTK_WINDOW (dialog));
+}
+
+static void
+sync_configure_button (PeasEngine *engine, GParamSpec *pspec, GtkWidget *button)
+{
+	PeasPluginInfo *info = g_object_get_data (G_OBJECT (button), "rb-plugin-info");
+
+	gtk_widget_set_visible (button, peas_plugin_info_is_loaded (info) &&
+				peas_engine_provides_extension (engine, info, RB_TYPE_PLUGIN_CONFIGURABLE));
+}
+
+static GtkWidget *
+create_plugins_page (void)
+{
+	PeasEngine *engine = peas_engine_get_default ();
+	GtkWidget *scroller = gtk_scrolled_window_new ();
+	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6);
+	const GList *l;
+
+	g_object_set (box, "margin-start", 12, "margin-end", 12,
+		      "margin-top", 12, "margin-bottom", 12, NULL);
+	gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroller), box);
+
+	for (l = peas_engine_get_plugin_list (engine); l != NULL; l = l->next) {
+		PeasPluginInfo *info = l->data;
+		GtkWidget *button;
+		GtkWidget *row;
+		GtkWidget *configure;
+
+		if (peas_plugin_info_is_hidden (info))
+			continue;
+
+		button = gtk_check_button_new_with_label (peas_plugin_info_get_name (info));
+		gtk_widget_set_tooltip_text (button, peas_plugin_info_get_description (info));
+		g_object_set_data (G_OBJECT (button), "rb-plugin-info", info);
+		sync_plugin_button (engine, NULL, GTK_CHECK_BUTTON (button));
+
+		if (peas_plugin_info_is_builtin (info)) {
+			gtk_widget_set_sensitive (button, FALSE);
+		} else {
+			g_signal_connect_object (button, "toggled", G_CALLBACK (plugin_toggled_cb), engine, 0);
+			g_signal_connect_object (engine, "notify::loaded-plugins", G_CALLBACK (sync_plugin_button), button, 0);
+		}
+		row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
+		gtk_widget_set_hexpand (button, TRUE);
+		gtk_box_append (GTK_BOX (row), button);
+
+		configure = gtk_button_new_with_mnemonic (_("_Configure"));
+		g_object_set_data (G_OBJECT (configure), "rb-plugin-info", info);
+		g_signal_connect_object (configure, "clicked", G_CALLBACK (configure_plugin_cb), engine, 0);
+		g_signal_connect_object (engine, "notify::loaded-plugins", G_CALLBACK (sync_configure_button), configure, 0);
+		sync_configure_button (engine, NULL, configure);
+		gtk_box_append (GTK_BOX (row), configure);
+
+		gtk_box_append (GTK_BOX (box), row);
+	}
+
+	return scroller;
+}
+#endif
+
 /**
  * rb_shell_preferences_new:
  * @views: (element-type RB.Source) (transfer none): list of sources to check for preferences pages
@@ -398,7 +573,10 @@ GtkWidget *
 rb_shell_preferences_new (GList *views)
 {
 	RBShellPreferences *shell_preferences;
+	GtkWidget *plugins_page;
+#if GTK_MAJOR_VERSION < 4
 	GtkBuilder *builder;
+#endif
 
 	shell_preferences = g_object_new (RB_TYPE_SHELL_PREFERENCES,
 				          NULL, NULL);
@@ -422,15 +600,22 @@ rb_shell_preferences_new (GList *views)
 	}
 
 	/* make sure this goes last */
+#if GTK_MAJOR_VERSION >= 4
+	plugins_page = create_plugins_page ();
+#else
 	builder = rb_builder_load ("plugin-prefs.ui", NULL);
+	plugins_page = GTK_WIDGET (gtk_builder_get_object (builder, "plugins_box"));
+#endif
 	gtk_notebook_append_page (GTK_NOTEBOOK (shell_preferences->priv->notebook),
-				  GTK_WIDGET (gtk_builder_get_object (builder, "plugins_box")),
-				  gtk_label_new (_("Plugins")));
+				  plugins_page, gtk_label_new (_("Plugins")));
+#if GTK_MAJOR_VERSION < 4
 	g_object_unref (builder);
+#endif
 
 	return GTK_WIDGET (shell_preferences);
 }
 
+#if GTK_MAJOR_VERSION < 4
 static gboolean
 rb_shell_preferences_window_delete_cb (GtkWidget *window,
 				       GdkEventAny *event,
@@ -440,6 +625,7 @@ rb_shell_preferences_window_delete_cb (GtkWidget *window,
 
 	return TRUE;
 }
+#endif
 
 static void
 rb_shell_preferences_response_cb (GtkDialog *dialog,
@@ -459,6 +645,9 @@ column_check_toggled_cb (GtkWidget *widget, RBShellPreferences *preferences)
 	GVariantIter *iter;
 	GVariant *v;
 
+	if (preferences->priv->applying_settings)
+		return;
+
 	prop_name = (const char *)g_object_get_data (G_OBJECT (widget), COLUMN_CHECK_PROP_NAME);
 	g_assert (prop_name);
 
@@ -472,10 +661,15 @@ column_check_toggled_cb (GtkWidget *widget, RBShellPreferences *preferences)
 			g_variant_builder_add (b, "s", column);
 		}
 	}
+	g_variant_iter_free (iter);
 	g_variant_unref (v);
 
 	/* if enabled, add it */
+#if GTK_MAJOR_VERSION >= 4
+	if (gtk_check_button_get_active (GTK_CHECK_BUTTON (widget))) {
+#else
 	if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (widget))) {
+#endif
 		g_variant_builder_add (b, "s", prop_name);
 	}
 
@@ -502,6 +696,12 @@ rb_shell_preferences_browser_views_activated_cb (GtkWidget *widget,
 
 	if (shell_preferences->priv->applying_settings)
 		return;
+#if GTK_MAJOR_VERSION >= 4
+	if (!gtk_check_button_get_active (GTK_CHECK_BUTTON (widget)))
+#else
+	if (!gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (widget)))
+#endif
+		return;
 
 	index = g_slist_index (shell_preferences->priv->browser_views_group, widget);
 
@@ -517,8 +717,14 @@ source_settings_changed_cb (GSettings *settings, const char *key, RBShellPrefere
 
 		view = g_settings_get_enum (preferences->priv->source_settings, "browser-views");
 		widget = GTK_WIDGET (g_slist_nth_data (preferences->priv->browser_views_group, view));
+		if (widget == NULL)
+			return;
 		preferences->priv->applying_settings = TRUE;
+#if GTK_MAJOR_VERSION >= 4
+		gtk_check_button_set_active (GTK_CHECK_BUTTON (widget), TRUE);
+#else
 		gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (widget), TRUE);
+#endif
 		preferences->priv->applying_settings = FALSE;
 
 	} else if (g_strcmp0 (key, "visible-columns") == 0) {
@@ -529,13 +735,19 @@ source_settings_changed_cb (GSettings *settings, const char *key, RBShellPrefere
 
 		columns = g_settings_get_strv (preferences->priv->source_settings, "visible-columns");
 
+		preferences->priv->applying_settings = TRUE;
 		g_hash_table_iter_init (&iter, preferences->priv->column_checks);
 		while (g_hash_table_iter_next (&iter, &name_ptr, &widget_ptr)) {
 			gboolean enabled;
 
 			enabled = rb_str_in_strv (name_ptr, (const char **)columns);
+#if GTK_MAJOR_VERSION >= 4
+			gtk_check_button_set_active (GTK_CHECK_BUTTON (widget_ptr), enabled);
+#else
 			gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (widget_ptr), enabled);
+#endif
 		}
+		preferences->priv->applying_settings = FALSE;
 
 		g_strfreev (columns);
 	}
@@ -602,7 +814,14 @@ rb_shell_preferences_add_widget (RBShellPreferences *prefs,
 	GtkWidget *box;
 
 	box = get_box_for_location (prefs, location);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (widget, expand);
+	if (expand && !fill)
+		gtk_widget_set_valign (widget, GTK_ALIGN_CENTER);
+	gtk_box_append (GTK_BOX (box), widget);
+#else
 	gtk_box_pack_start (GTK_BOX (box), widget, expand, fill, 0);
+#endif
 }
 
 /**
@@ -621,7 +840,11 @@ rb_shell_preferences_remove_widget (RBShellPreferences *prefs,
 	GtkWidget *box;
 
 	box = get_box_for_location (prefs, location);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_remove (GTK_BOX (box), widget);
+#else
 	gtk_container_remove (GTK_CONTAINER (box), widget);
+#endif
 }
 
 #define ENUM_ENTRY(NAME, DESC) { NAME, "" #NAME "", DESC }

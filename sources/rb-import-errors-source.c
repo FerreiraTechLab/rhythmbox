@@ -80,6 +80,9 @@ struct _RBImportErrorsSourcePrivate
 	RhythmDBEntryType *ignore_entry_type;
 
 	GMenuModel *popup;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *popover;
+#endif
 };
 
 G_DEFINE_TYPE (RBImportErrorsSource, rb_import_errors_source, RB_TYPE_SOURCE);
@@ -237,18 +240,31 @@ rb_import_errors_source_constructed (GObject *object)
 				 source, 0);
 
 	label = gtk_label_new (_("Additional software is required to play some of these files."));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_label_set_wrap (GTK_LABEL (label), TRUE);
+	gtk_info_bar_add_child (GTK_INFO_BAR (source->priv->infobar), label);
+#else
 	gtk_label_set_line_wrap (GTK_LABEL (label), TRUE);
 	gtk_container_add (GTK_CONTAINER (gtk_info_bar_get_content_area (GTK_INFO_BAR (source->priv->infobar))),
 			   label);
+#endif
 
 	g_object_unref (entry_type);
 
 	box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (GTK_WIDGET (source->priv->view), TRUE);
+	gtk_widget_set_vexpand (box, TRUE);
+	gtk_box_append (GTK_BOX (box), GTK_WIDGET (source->priv->view));
+	gtk_box_append (GTK_BOX (box), source->priv->infobar);
+	gtk_box_append (GTK_BOX (source), box);
+#else
 	gtk_box_pack_start (GTK_BOX (box), GTK_WIDGET (source->priv->view), TRUE, TRUE, 0);
 	gtk_box_pack_start (GTK_BOX (box), source->priv->infobar, FALSE, FALSE, 0);
 
 	gtk_container_add (GTK_CONTAINER (source), box);
 	gtk_widget_show_all (GTK_WIDGET (source));
+#endif
 	gtk_widget_hide (source->priv->infobar);
 
 	/* show the info bar when there are missing plugin entries */
@@ -302,6 +318,11 @@ static void
 rb_import_errors_source_dispose (GObject *object)
 {
 	RBImportErrorsSource *source = RB_IMPORT_ERRORS_SOURCE (object);
+
+#if GTK_MAJOR_VERSION >= 4
+	g_clear_pointer (&source->priv->popover, gtk_widget_unparent);
+#endif
+	g_clear_object (&source->priv->popup);
 
 	if (source->priv->db) {
 		g_object_unref (source->priv->db);
@@ -389,7 +410,9 @@ rb_import_errors_source_songs_show_popup_cb (RBEntryView *view,
 					     gboolean over_entry,
 					     RBImportErrorsSource *source)
 {
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *menu;
+#endif
 	GtkBuilder *builder;
 
 	if (over_entry == FALSE)
@@ -402,6 +425,9 @@ rb_import_errors_source_songs_show_popup_cb (RBEntryView *view,
 		g_object_unref (builder);
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	rb_widget_popup_menu (&source->priv->popover, source->priv->popup, GTK_WIDGET (view));
+#else
 	menu = gtk_menu_new_from_model (source->priv->popup);
 	gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (source), NULL);
 	gtk_menu_popup (GTK_MENU (menu),
@@ -411,6 +437,7 @@ rb_import_errors_source_songs_show_popup_cb (RBEntryView *view,
 			NULL,
 			3,
 			gtk_get_current_event_time ());
+#endif
 }
 
 static void

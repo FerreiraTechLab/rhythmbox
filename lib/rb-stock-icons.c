@@ -52,15 +52,23 @@ const char RB_STOCK_MISSING_ARTWORK[] = "rhythmbox-missing-artwork";
 void
 rb_stock_icons_init (void)
 {
+#if GTK_MAJOR_VERSION >= 4
+	GtkIconTheme *theme = gtk_icon_theme_get_for_display (gdk_display_get_default ());
+#else
 	GtkIconTheme *theme = gtk_icon_theme_get_default ();
+#endif
 	char *dot_icon_dir;
 
 	/* add our icon search paths */
 	dot_icon_dir = g_build_filename (rb_user_data_dir (), "icons", NULL);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_icon_theme_add_search_path (theme, dot_icon_dir);
+	gtk_icon_theme_add_search_path (theme, SHARE_DIR G_DIR_SEPARATOR_S "icons");
+#else
 	gtk_icon_theme_append_search_path (theme, dot_icon_dir);
-	g_free (dot_icon_dir);
-
 	gtk_icon_theme_append_search_path (theme, SHARE_DIR G_DIR_SEPARATOR_S "icons");
+#endif
+	g_free (dot_icon_dir);
 
 	/* add resource icons */
 	gtk_icon_theme_add_resource_path (theme, "/org/gnome/Rhythmbox/icons/hicolor");

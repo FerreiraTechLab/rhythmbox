@@ -63,9 +63,12 @@ static void rb_uri_dialog_get_property (GObject *object,
 					guint prop_id,
 					GValue *value,
 					GParamSpec *pspec);
-static void rb_uri_dialog_clipboard_yank_url (GtkClipboard *clipboard,
-					      const char *text,
-					      gpointer data);
+static gboolean rb_uri_dialog_try_clipboard_text (RBURIDialog *dialog, const char *text);
+#if GTK_MAJOR_VERSION >= 4
+static void rb_uri_dialog_clipboard_ready (GObject *clipboard, GAsyncResult *result, gpointer data);
+#else
+static void rb_uri_dialog_clipboard_yank_url (GtkClipboard *clipboard, const char *text, gpointer data);
+#endif
 
 struct RBURIDialogPrivate
 {
@@ -139,7 +142,12 @@ static void
 rb_uri_dialog_init (RBURIDialog *dialog)
 {
 	GtkWidget  *content_area;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *fields;
+	GWeakRef *clipboard_dialog;
+#else
 	GtkBuilder *builder;
+#endif
 
 	/* create the dialog and some buttons forward - close */
 	dialog->priv = RB_URI_DIALOG_GET_PRIVATE (dialog);
@@ -151,7 +159,6 @@ rb_uri_dialog_init (RBURIDialog *dialog)
 
 	content_area = gtk_dialog_get_content_area (GTK_DIALOG (dialog));
 
-	gtk_container_set_border_width (GTK_CONTAINER (dialog), 5);
 	gtk_box_set_spacing (GTK_BOX (content_area), 2);
 
 	dialog->priv->cancelbutton = gtk_dialog_add_button (GTK_DIALOG (dialog),
@@ -162,6 +169,20 @@ rb_uri_dialog_init (RBURIDialog *dialog)
 							GTK_RESPONSE_OK);
 	gtk_dialog_set_default_response (GTK_DIALOG (dialog), GTK_RESPONSE_OK);
 
+#if GTK_MAJOR_VERSION >= 4
+	fields = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6);
+	g_object_set (fields, "width-request", 400, "margin-start", 10, "margin-end", 10,
+		      "margin-top", 10, "margin-bottom", 10, NULL);
+	gtk_box_append (GTK_BOX (content_area), fields);
+	dialog->priv->label = gtk_label_new (NULL);
+	gtk_label_set_xalign (GTK_LABEL (dialog->priv->label), 0);
+	gtk_label_set_use_underline (GTK_LABEL (dialog->priv->label), TRUE);
+	dialog->priv->url = gtk_entry_new ();
+	gtk_label_set_mnemonic_widget (GTK_LABEL (dialog->priv->label), dialog->priv->url);
+	gtk_box_append (GTK_BOX (fields), dialog->priv->label);
+	gtk_box_append (GTK_BOX (fields), dialog->priv->url);
+#else
+	gtk_container_set_border_width (GTK_CONTAINER (dialog), 5);
 	builder = rb_builder_load ("uri-new.ui", dialog);
 
 	gtk_container_add (GTK_CONTAINER (content_area),
@@ -170,6 +191,7 @@ rb_uri_dialog_init (RBURIDialog *dialog)
 	/* get the widgets from the GtkBuilder */
 	dialog->priv->label = GTK_WIDGET (gtk_builder_get_object (builder, "label"));
 	dialog->priv->url = GTK_WIDGET (gtk_builder_get_object (builder, "txt_url"));
+#endif
 	gtk_entry_set_activates_default (GTK_ENTRY (dialog->priv->url), TRUE);
 
 	g_signal_connect_object (G_OBJECT (dialog->priv->url),
@@ -180,6 +202,14 @@ rb_uri_dialog_init (RBURIDialog *dialog)
 	/* if we can get a url from the clipboard, populate the entry with that,
 	 * since there's a good chance that's what the user wants to do anyway.
 	 */
+	gtk_widget_set_sensitive (dialog->priv->okbutton, FALSE);
+#if GTK_MAJOR_VERSION >= 4
+	clipboard_dialog = g_new0 (GWeakRef, 1);
+	g_weak_ref_init (clipboard_dialog, G_OBJECT (dialog));
+	gdk_clipboard_read_text_async (gtk_widget_get_clipboard (GTK_WIDGET (dialog)),
+				      NULL, rb_uri_dialog_clipboard_ready, clipboard_dialog);
+	gtk_window_set_focus (GTK_WINDOW (dialog), dialog->priv->url);
+#else
 	gtk_clipboard_request_text (gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
 				    rb_uri_dialog_clipboard_yank_url,
 				    dialog);
@@ -190,10 +220,8 @@ rb_uri_dialog_init (RBURIDialog *dialog)
 	/* default focus */
 	gtk_widget_grab_focus (dialog->priv->url);
 
-	/* FIXME */
-	gtk_widget_set_sensitive (dialog->priv->okbutton, FALSE);
-
 	g_object_unref (builder);
+#endif
 }
 
 static void
@@ -286,28 +314,63 @@ rb_uri_dialog_text_changed (GtkEditable *buffer,
 	gtk_widget_set_sensitive (dialog->priv->okbutton, has_text);
 }
 
-static void
-rb_uri_dialog_clipboard_yank_url (GtkClipboard *clipboard, const char *text, gpointer data)
+static gboolean
+rb_uri_dialog_try_clipboard_text (RBURIDialog *dialog, const char *text)
 {
-	RBURIDialog *dialog = RB_URI_DIALOG (data);
-	GUri *uri;
+	g_autoptr(GUri) uri = NULL;
 	const char *scheme;
 
 	if (text == NULL) {
-		return;
+		return FALSE;
 	}
 
 	uri = g_uri_parse (text, SOUP_HTTP_URI_FLAGS, NULL);
 	if (uri == NULL) {
 		rb_debug ("did not autofill from clipboard: not a valid URL");
-		return;
+		return FALSE;
 	}
 
 	scheme = g_uri_get_scheme (uri);
 	if ((g_strcmp0 (scheme, "http") == 0) || (g_strcmp0 (scheme, "https") == 0)) {
+#if GTK_MAJOR_VERSION >= 4
+		gtk_editable_set_text (GTK_EDITABLE (dialog->priv->url), text);
+#else
 		gtk_entry_set_text (GTK_ENTRY (dialog->priv->url), text);
+#endif
 		gtk_editable_select_region (GTK_EDITABLE (dialog->priv->url), 0, -1);
+		return TRUE;
 	}
 
-	g_uri_unref (uri);
+	return FALSE;
 }
+
+#if GTK_MAJOR_VERSION >= 4
+static void
+rb_uri_dialog_clipboard_ready (GObject *source, GAsyncResult *result, gpointer data)
+{
+	GWeakRef *ref = data;
+	g_autoptr(GtkWidget) widget = g_weak_ref_get (ref);
+	g_autofree char *text = gdk_clipboard_read_text_finish (GDK_CLIPBOARD (source), result, NULL);
+
+	if (widget != NULL) {
+		RBURIDialog *dialog = RB_URI_DIALOG (widget);
+		GdkClipboard *primary = gtk_widget_get_primary_clipboard (widget);
+
+		if (gtk_editable_get_text (GTK_EDITABLE (dialog->priv->url))[0] == '\0' &&
+		    !rb_uri_dialog_try_clipboard_text (dialog, text) &&
+		    primary != NULL && GDK_CLIPBOARD (source) != primary) {
+			gdk_clipboard_read_text_async (primary, NULL, rb_uri_dialog_clipboard_ready, ref);
+			return;
+		}
+	}
+
+	g_weak_ref_clear (ref);
+	g_free (ref);
+}
+#else
+static void
+rb_uri_dialog_clipboard_yank_url (GtkClipboard *clipboard, const char *text, gpointer data)
+{
+	rb_uri_dialog_try_clipboard_text (RB_URI_DIALOG (data), text);
+}
+#endif

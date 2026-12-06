@@ -26,7 +26,7 @@
 #
 
 import rb
-from gi.repository import Gtk, Gio, GObject, PeasGtk
+from gi.repository import Gtk, Gio, GObject
 from gi.repository import RB
 
 import gettext
@@ -40,16 +40,14 @@ REPLAYGAIN_MODE_ALBUM = 1
 # to apply for tracks that aren't tagged
 AVERAGE_GAIN_SAMPLES = 10
 
-class ReplayGainConfig(GObject.Object, PeasGtk.Configurable):
+class ReplayGainConfig(GObject.Object, rb.PluginConfigurable):
 	__gtype_name__ = 'ReplayGainConfig'
 	object = GObject.property(type=GObject.Object)
 
 	def do_create_configure_widget(self):
 		self.settings = Gio.Settings.new("org.gnome.rhythmbox.plugins.replaygain")
 
-		ui_file = rb.find_plugin_file(self, "replaygain-prefs.ui")
-		self.builder = Gtk.Builder()
-		self.builder.add_from_file(ui_file)
+		self.builder = rb.load_plugin_preferences(self, "replaygain-prefs.ui")
 
 		content = self.builder.get_object("replaygain-prefs")
 

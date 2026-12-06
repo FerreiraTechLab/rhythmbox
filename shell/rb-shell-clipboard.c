@@ -554,6 +554,15 @@ rb_shell_clipboard_sync (RBShellClipboard *clipboard)
 static GtkWidget*
 get_focussed_widget (RBShellClipboard *clipboard)
 {
+#if GTK_MAJOR_VERSION >= 4
+	GtkRoot *root;
+
+	if (clipboard->priv->source == NULL)
+		return NULL;
+
+	root = gtk_widget_get_root (GTK_WIDGET (clipboard->priv->source));
+	return root != NULL ? gtk_root_get_focus (root) : NULL;
+#else
 	GtkWidget *window;
 	GtkWidget *widget;
 
@@ -562,6 +571,7 @@ get_focussed_widget (RBShellClipboard *clipboard)
 	widget = gtk_window_get_focus (GTK_WINDOW (window));
 
 	return widget;
+#endif
 }
 
 static void
