@@ -1,0 +1,154 @@
+@import url("style.css");
+
+.rhythmbox-window {
+	background-color: @theme_bg_color;
+}
+
+.rhythmbox-window.csd:not(.maximized):not(.fullscreen):not(.tiled) {
+	border-radius: 16px;
+}
+
+.rhythmbox-window.solid-csd:not(.maximized):not(.fullscreen) {
+	padding: 0;
+	border: 1px solid @borders;
+	box-shadow: none;
+}
+
+.rhythmbox-titlebar {
+	background: none;
+	border: 0;
+	box-shadow: none;
+	min-height: 38px;
+	padding: 4px 12px;
+}
+
+.rhythmbox-titlebar button {
+	border-radius: 10px;
+}
+
+.rhythmbox-window .navigation-pane,
+.rhythmbox-window .content-pane,
+.rhythmbox-window .detail-pane,
+.rhythmbox-window .player-dock {
+	background-color: @theme_base_color;
+	border: 1px solid alpha(@theme_fg_color, 0.12);
+	border-radius: 16px;
+}
+
+.rhythmbox-window .navigation-pane,
+.rhythmbox-window .detail-pane {
+	padding: 8px;
+}
+
+.rhythmbox-window .content-pane {
+	padding: 8px;
+}
+
+.rhythmbox-window .sidebar-paned > separator {
+	background: none;
+	min-width: 10px;
+}
+
+.rhythmbox-window .sidebar-paned > separator:hover {
+	background: alpha(@theme_fg_color, 0.10);
+}
+
+treeview.navigation-list {
+	background: transparent;
+}
+
+treeview.navigation-list:selected {
+	background-color: mix(@theme_base_color, @theme_selected_bg_color, 0.30);
+	color: @theme_fg_color;
+	border-radius: 8px;
+}
+
+.rhythmbox-window .sidebar-toolbar {
+	background: none;
+	border-top: 1px solid alpha(@theme_fg_color, 0.12);
+	margin-top: 6px;
+	padding: 6px 0 0;
+}
+
+.rhythmbox-window .page-title {
+	font-size: 1.65em;
+	font-weight: bold;
+	padding: 8px 8px 6px;
+}
+
+.rhythmbox-window .source-toolbar {
+	margin-bottom: 8px;
+}
+
+.rhythmbox-window .source-toolbar flowboxchild {
+	padding: 0;
+}
+
+.rhythmbox-window .source-toolbar entry {
+	background-color: mix(@theme_bg_color, @theme_base_color, 0.38);
+	border-radius: 16px;
+	padding: 3px 10px;
+}
+
+.rhythmbox-window .source-toolbar button {
+	border-radius: 10px;
+}
+
+.rhythmbox-window .content-pane treeview.view header button {
+	background: none;
+	border: 0;
+	border-bottom: 1px solid alpha(@theme_fg_color, 0.14);
+	border-radius: 0;
+	box-shadow: none;
+	padding: 6px 8px;
+}
+
+.rhythmbox-window .content-pane treeview.view header button:hover {
+	background-color: alpha(@theme_fg_color, 0.08);
+}
+
+.rhythmbox-window .player-dock {
+	padding: 10px 14px;
+}
+
+.rhythmbox-window .player-dock button {
+	border-radius: 999px;
+}
+
+.rhythmbox-window .player-dock .player-play {
+	background: @theme_selected_bg_color;
+	color: @theme_selected_fg_color;
+	border-color: transparent;
+	min-width: 40px;
+	min-height: 40px;
+	padding: 0;
+}
+
+.rhythmbox-window .player-dock .player-play:hover {
+	background: mix(@theme_selected_bg_color, @theme_selected_fg_color, 0.12);
+}
+
+.rhythmbox-window .player-dock .player-play:disabled {
+	background: alpha(@theme_fg_color, 0.12);
+	color: alpha(@theme_fg_color, 0.55);
+}
+
+.rhythmbox-window .player-dock button:checked {
+	color: @theme_selected_bg_color;
+	background: alpha(@theme_selected_bg_color, 0.20);
+}
+
+.rhythmbox-window .player-dock .player-time {
+	font-size: 0.85em;
+	min-height: 20px;
+	padding: 0 5px;
+}
+
+.rhythmbox-window .player-progress {
+	padding: 0 4px;
+}
+
+.rhythmbox-window .player-progress trough,
+.rhythmbox-window .player-progress highlight {
+	border-radius: 999px;
+}

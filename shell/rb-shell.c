@@ -265,6 +265,9 @@ struct _RBShellPrivate
 	GtkWidget *queue_sidebar;
 	GtkWidget *menu_button;
 	GtkWidget *play_button;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *page_title;
+#endif
 
 	GtkBox *sidebar_container;
 	GtkBox *right_sidebar_container;
@@ -562,6 +565,9 @@ construct_widgets (RBShell *shell)
 	/* initialize UI */
 	win = GTK_WINDOW (gtk_application_window_new (GTK_APPLICATION (shell->priv->application)));
 	gtk_window_set_title (win, _("Rhythmbox"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_add_css_class (GTK_WIDGET (win), "rhythmbox-window");
+#endif
 
 	shell->priv->window = GTK_WIDGET (win);
 	shell->priv->iconified = FALSE;
@@ -680,6 +686,10 @@ construct_widgets (RBShell *shell)
 	shell->priv->sidebar_container = GTK_BOX (gtk_box_new (GTK_ORIENTATION_VERTICAL, 0));
 	shell->priv->right_sidebar_container = GTK_BOX (gtk_box_new (GTK_ORIENTATION_VERTICAL, 0));
 	gtk_widget_show (GTK_WIDGET (shell->priv->bottom_container));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_add_css_class (GTK_WIDGET (shell->priv->sidebar_container), "navigation-pane");
+	gtk_widget_add_css_class (GTK_WIDGET (shell->priv->right_sidebar_container), "detail-pane");
+#endif
 
 	/* set up sidebars */
 	shell->priv->paned = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
@@ -700,6 +710,16 @@ construct_widgets (RBShell *shell)
 #endif
 	{
 		GtkWidget *vbox2 = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+
+#if GTK_MAJOR_VERSION >= 4
+		gtk_widget_add_css_class (vbox2, "content-pane");
+		shell->priv->page_title = gtk_label_new (NULL);
+		gtk_widget_add_css_class (shell->priv->page_title, "page-title");
+		gtk_label_set_xalign (GTK_LABEL (shell->priv->page_title), 0.0);
+		gtk_label_set_ellipsize (GTK_LABEL (shell->priv->page_title), PANGO_ELLIPSIZE_END);
+		gtk_widget_set_halign (shell->priv->page_title, GTK_ALIGN_FILL);
+		shell_pack_box (GTK_BOX (vbox2), shell->priv->page_title, FALSE, TRUE);
+#endif
 
 		shell->priv->queue_paned = gtk_paned_new (GTK_ORIENTATION_VERTICAL);
 		shell_pack_paned (GTK_PANED (shell->priv->queue_paned),
@@ -761,6 +781,11 @@ construct_widgets (RBShell *shell)
 	gtk_widget_show (shell->priv->main_vbox);
 
 #if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_margin_start (shell->priv->main_vbox, 14);
+	gtk_widget_set_margin_end (shell->priv->main_vbox, 14);
+	gtk_widget_set_margin_top (shell->priv->main_vbox, 6);
+	gtk_widget_set_margin_bottom (shell->priv->main_vbox, 14);
+	gtk_widget_set_margin_bottom (shell->priv->paned, 12);
 	gtk_window_set_child (win, shell->priv->main_vbox);
 	g_signal_connect_object (shell->priv->paned, "notify::position", G_CALLBACK (paned_position_changed_cb), shell, 0);
 #else
@@ -819,7 +844,11 @@ construct_load_ui (RBShell *shell)
 	GApplication *app = g_application_get_default ();
 	GtkWidget *toolbar;
 	GtkBuilder *builder;
-#if GTK_MAJOR_VERSION < 4
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *titlebar;
+	GtkWidget *title;
+	GtkWidget *sidebar_toggle;
+#else
 	GtkToolItem *tool_item;
 	GtkWidget *image;
 #endif
@@ -845,17 +874,31 @@ construct_load_ui (RBShell *shell)
 						g_variant_new_boolean (TRUE));
 
 #if GTK_MAJOR_VERSION >= 4
-	gtk_box_insert_child_after (GTK_BOX (shell->priv->main_vbox), toolbar, GTK_WIDGET (shell->priv->top_container));
+	rb_header_set_playback_controls (shell->priv->header, toolbar,
+					GTK_WIDGET (gtk_builder_get_object (builder, "playback-modes")));
 	g_object_unref (builder);
+	gtk_box_append (GTK_BOX (shell->priv->main_vbox), GTK_WIDGET (shell->priv->header));
 
-	gtk_widget_set_hexpand (GTK_WIDGET (shell->priv->header), TRUE);
-	gtk_box_append (GTK_BOX (toolbar), GTK_WIDGET (shell->priv->header));
+	titlebar = gtk_header_bar_new ();
+	gtk_widget_add_css_class (titlebar, "rhythmbox-titlebar");
+	title = gtk_label_new (_("Rhythmbox"));
+	gtk_widget_add_css_class (title, "title");
+	gtk_header_bar_set_title_widget (GTK_HEADER_BAR (titlebar), title);
+
+	sidebar_toggle = gtk_toggle_button_new ();
+	gtk_button_set_icon_name (GTK_BUTTON (sidebar_toggle), "sidebar-show-symbolic");
+	gtk_widget_set_tooltip_text (sidebar_toggle, _("Side Pane"));
+	gtk_widget_add_css_class (sidebar_toggle, "flat");
+	gtk_actionable_set_action_name (GTK_ACTIONABLE (sidebar_toggle), "win.display-page-tree-visible");
+	gtk_header_bar_pack_start (GTK_HEADER_BAR (titlebar), sidebar_toggle);
+
 	menu_button = gtk_menu_button_new ();
 	model = rb_application_get_shared_menu (RB_APPLICATION (app), "app-menu");
 	gtk_menu_button_set_menu_model (GTK_MENU_BUTTON (menu_button), model);
 	gtk_menu_button_set_icon_name (GTK_MENU_BUTTON (menu_button), "open-menu-symbolic");
-	gtk_widget_set_valign (menu_button, GTK_ALIGN_CENTER);
-	gtk_box_append (GTK_BOX (toolbar), menu_button);
+	gtk_menu_button_set_has_frame (GTK_MENU_BUTTON (menu_button), FALSE);
+	gtk_header_bar_pack_end (GTK_HEADER_BAR (titlebar), menu_button);
+	gtk_window_set_titlebar (GTK_WINDOW (shell->priv->window), titlebar);
 	shell->priv->menu_button = menu_button;
 	rb_application_set_menu_accelerators (shell->priv->application, model, TRUE);
 
@@ -2585,6 +2628,17 @@ rb_shell_settings_changed_cb (GSettings *settings, const char *key, RBShell *she
 	}
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+page_name_changed_cb (RBDisplayPage *page, GParamSpec *pspec, RBShell *shell)
+{
+	g_autofree char *name = NULL;
+
+	g_object_get (page, "name", &name, NULL);
+	gtk_label_set_text (GTK_LABEL (shell->priv->page_title), name != NULL ? name : "");
+}
+#endif
+
 static void
 rb_shell_select_page (RBShell *shell, RBDisplayPage *page)
 {
@@ -2596,11 +2650,20 @@ rb_shell_select_page (RBShell *shell, RBDisplayPage *page)
 	rb_debug ("selecting page %p", page);
 
 	if (shell->priv->selected_page) {
+#if GTK_MAJOR_VERSION >= 4
+		g_signal_handlers_disconnect_by_func (shell->priv->selected_page, page_name_changed_cb, shell);
+#endif
 		rb_display_page_deselected (shell->priv->selected_page);
 	}
 
 	shell->priv->selected_page = page;
 	rb_display_page_selected (shell->priv->selected_page);
+#if GTK_MAJOR_VERSION >= 4
+	if (page != NULL) {
+		page_name_changed_cb (page, NULL, shell);
+		g_signal_connect_object (page, "notify::name", G_CALLBACK (page_name_changed_cb), shell, 0);
+	}
+#endif
 
 	/* show page */
 	pagenum = gtk_notebook_page_num (GTK_NOTEBOOK (shell->priv->notebook),

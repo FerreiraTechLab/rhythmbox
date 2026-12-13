@@ -245,6 +245,8 @@ rb_search_entry_constructed (GObject *object)
 	}
 
 #if GTK_MAJOR_VERSION >= 4
+	gtk_editable_set_width_chars (GTK_EDITABLE (entry->priv->entry), 12);
+	gtk_editable_set_max_width_chars (GTK_EDITABLE (entry->priv->entry), 28);
 	gtk_widget_set_hexpand (entry->priv->entry, TRUE);
 	gtk_box_append (GTK_BOX (entry), entry->priv->entry);
 #else

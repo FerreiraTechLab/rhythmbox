@@ -7,11 +7,7 @@ brasero_disc_recorder_sources = [
 
 brasero_disc_recorder_deps = [rhythmbox_core_dep]
 if get_option('gtk4')
-  brasero_gtk3 = dependency('gtk+-3.0')
-  executable('rb-brasero-writer-check', 'rb-brasero-writer-check.c',
-    dependencies: [brasero_media, brasero_gtk3, glib, gobject],
-    install: true,
-    install_dir: brasero_disc_recorder_plugin_dir)
+  brasero_disc_recorder_deps += gudev
 else
   brasero_disc_recorder_deps += brasero_media
 endif

@@ -347,10 +347,11 @@ impl_startup (GApplication *app)
 
 	/* Use our own css provider */
 	provider = gtk_css_provider_new ();
-	gtk_css_provider_load_from_resource (provider, "/org/gnome/Rhythmbox/ui/style.css");
 #if GTK_MAJOR_VERSION >= 4
+	gtk_css_provider_load_from_resource (provider, "/org/gnome/Rhythmbox/ui/style-gtk4.css");
 	gtk_style_context_add_provider_for_display (gdk_display_get_default (), GTK_STYLE_PROVIDER (provider), 600);
 #else
+	gtk_css_provider_load_from_resource (provider, "/org/gnome/Rhythmbox/ui/style.css");
 	gtk_style_context_add_provider_for_screen (gdk_screen_get_default(),
 						  GTK_STYLE_PROVIDER (provider),
 						  600);

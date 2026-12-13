@@ -286,10 +286,22 @@ static void
 impl_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
 {
 	graphene_rect_t bounds = GRAPHENE_RECT_INIT (0, 0, gtk_widget_get_width (widget), gtk_widget_get_height (widget));
-	cairo_t *cr = gtk_snapshot_append_cairo (snapshot, &bounds);
+	gboolean rounded = gtk_widget_has_css_class (widget, "player-cover");
+	cairo_t *cr;
 
+	if (rounded) {
+		GskRoundedRect clip;
+
+		gsk_rounded_rect_init_from_rect (&clip, &bounds, 10);
+		gtk_snapshot_push_rounded_clip (snapshot, &clip);
+	}
+
+	cr = gtk_snapshot_append_cairo (snapshot, &bounds);
 	impl_draw (widget, cr);
 	cairo_destroy (cr);
+
+	if (rounded)
+		gtk_snapshot_pop (snapshot);
 }
 #endif
 

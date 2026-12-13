@@ -30,7 +30,6 @@ import rb
 
 from gi.repository import GObject, Gtk
 from gi.repository import RB
-from gi.repository import WebKit
 
 from mako.template import Template
 
@@ -44,12 +43,11 @@ class LinksTab (GObject.GObject):
                                 (GObject.TYPE_STRING,))
     }
 
-    def __init__ (self, shell, buttons, ds, view):
+    def __init__ (self, shell, ds, view):
         GObject.GObject.__init__ (self)
         self.shell      = shell
         self.sp         = shell.props.shell_player
         self.db         = shell.props.db
-        self.buttons    = buttons
 
         self.button     = Gtk.ToggleButton (label=_("Links"))
         self.datasource = ds
@@ -57,12 +55,8 @@ class LinksTab (GObject.GObject):
         self.artist     = None
         self.album      = None
 
-        self.button.show()
-        self.button.set_relief(Gtk.ReliefStyle.NONE)
-        self.button.set_focus_on_click(False)
         self.button.connect ('clicked',
             lambda button : self.emit('switch-tab', 'links'))
-        buttons.pack_start (self.button, True, True, 0)
 
     def activate (self):
         print("activating Links Tab")
@@ -91,11 +85,11 @@ class LinksTab (GObject.GObject):
 
 class LinksView (GObject.GObject):
 
-    def __init__ (self, shell, plugin, webview):
+    def __init__ (self, shell, plugin, render):
         GObject.GObject.__init__ (self)
         self.shell    = shell
         self.plugin   = plugin
-        self.webview  = webview
+        self.render   = render
         self.file     = ""
 
         plugindir = plugin.plugin_info.get_data_dir()
@@ -116,7 +110,7 @@ class LinksView (GObject.GObject):
                                           images     = self.images,
                                           stylesheet = self.styles )
 
-        self.webview.load_string (self.file, 'text/html', 'utf-8', self.basepath)
+        self.render(self.file, self.basepath + '/')
 
 
 class LinksDataSource (GObject.GObject):
@@ -149,13 +143,13 @@ class LinksDataSource (GObject.GObject):
         encyclopedias.
         """
         artist = self.get_artist()
-        if artist is not "" and artist is not None:
-            wpartist = artist.replace(" ", "_")
+        if artist:
+            wpartist = urllib.parse.quote(artist.replace(" ", "_"), safe="")
             artist = urllib.parse.quote_plus(artist)
             artist_links = {
-                "Wikipedia" : "http://www.wikipedia.org/wiki/%s" % wpartist,
-                "Discogs"  : "http://www.discogs.com/artist/%s" % artist,
-                "Allmusic" : "http://www.allmusic.com/search/artist/%s" % artist
+                "Wikipedia" : "https://en.wikipedia.org/wiki/%s" % wpartist,
+                "Discogs"  : "https://www.discogs.com/artist/%s" % artist,
+                "Allmusic" : "https://www.allmusic.com/search/artist/%s" % artist
             }
             return artist_links
         return None
@@ -166,17 +160,17 @@ class LinksDataSource (GObject.GObject):
         encyclopedias.
         """
         album = self.get_album()
-        if album is not "" and album is not None:
-            wpalbum = album.replace(" ", "_")
+        if album:
+            wpalbum = urllib.parse.quote(album.replace(" ", "_"), safe="")
             album = urllib.parse.quote_plus(album)
             album_links = {
-                "Wikipedia" : "http://www.wikipedia.org/wiki/%s" % wpalbum,
-                "Discogs" : "http://www.discogs.com/search?type=album&q=%s&f=html" % album,
-                "Allmusic" : "http://allmusic.com/search/album/%s" % album
+                "Wikipedia" : "https://en.wikipedia.org/wiki/%s" % wpalbum,
+                "Discogs" : "https://www.discogs.com/search?type=album&q=%s&f=html" % album,
+                "Allmusic" : "https://www.allmusic.com/search/album/%s" % album
             }
             return album_links
         return None
 
     def get_error (self):
-        if self.get_artist() is "":
+        if not self.get_artist():
             return _("No artist specified.")

@@ -131,6 +131,10 @@ struct RBHeaderPrivate
 	GtkWidget *not_playing;
 	GtkWidget *image;
 	GtkWidget *volume_button;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *transport;
+	GtkWidget *playback_options;
+#endif
 
 	GtkWidget *scale;
 	GtkAdjustment *adjustment;
@@ -308,13 +312,8 @@ rb_header_constructed (GObject *object)
 
 	RB_CHAIN_GOBJECT_METHOD (rb_header_parent_class, constructed, object);
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_grid_set_column_spacing (GTK_GRID (header), 6);
-#if GTK_MAJOR_VERSION >= 4
-	gtk_widget_set_margin_start (GTK_WIDGET (header), 3);
-	gtk_widget_set_margin_end (GTK_WIDGET (header), 3);
-	gtk_widget_set_margin_top (GTK_WIDGET (header), 3);
-	gtk_widget_set_margin_bottom (GTK_WIDGET (header), 3);
-#else
 	gtk_grid_set_column_homogeneous (GTK_GRID (header), TRUE);
 	gtk_container_set_border_width (GTK_CONTAINER (header), 3);
 #endif
@@ -389,6 +388,12 @@ rb_header_constructed (GObject *object)
 	gtk_label_set_ellipsize (GTK_LABEL (header->priv->song), PANGO_ELLIPSIZE_END);
 	gtk_widget_set_halign (header->priv->song, GTK_ALIGN_START);
 	gtk_widget_set_valign (header->priv->song, GTK_ALIGN_CENTER);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_label_set_width_chars (GTK_LABEL (header->priv->song), 12);
+	gtk_label_set_max_width_chars (GTK_LABEL (header->priv->song), 28);
+	gtk_label_set_xalign (GTK_LABEL (header->priv->song), 0.0);
+	gtk_widget_set_halign (header->priv->song, GTK_ALIGN_FILL);
+#endif
 #if GTK_MAJOR_VERSION < 4
 	g_signal_connect_object (header->priv->song,
 				 "button-press-event",
@@ -404,6 +409,10 @@ rb_header_constructed (GObject *object)
 	gtk_widget_set_hexpand (header->priv->details, TRUE);
 	gtk_widget_set_halign (header->priv->details, GTK_ALIGN_START);
 	gtk_widget_set_valign (header->priv->details, GTK_ALIGN_CENTER);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_add_css_class (header->priv->details, "dim-label");
+	gtk_label_set_max_width_chars (GTK_LABEL (header->priv->details), 28);
+#endif
 #if GTK_MAJOR_VERSION < 4
 	g_signal_connect_object (header->priv->details,
 				 "button-press-event",
@@ -453,6 +462,7 @@ rb_header_constructed (GObject *object)
 #if GTK_MAJOR_VERSION >= 4
 	gtk_button_set_has_frame (GTK_BUTTON (header->priv->timebutton), FALSE);
 	gtk_button_set_child (GTK_BUTTON (header->priv->timebutton), header->priv->timelabel);
+	gtk_widget_add_css_class (header->priv->timebutton, "player-time");
 	gtk_widget_hide (header->priv->timebutton);
 #else
 	gtk_button_set_relief (GTK_BUTTON (header->priv->timebutton), GTK_RELIEF_NONE);
@@ -473,7 +483,10 @@ rb_header_constructed (GObject *object)
 							"fallback", RB_STOCK_MISSING_ARTWORK,
 							NULL));
 #if GTK_MAJOR_VERSION >= 4
-	gtk_widget_set_size_request (header->priv->image, 48, 48);
+	gtk_widget_set_size_request (header->priv->image, 56, 56);
+	gtk_widget_set_halign (header->priv->image, GTK_ALIGN_CENTER);
+	gtk_widget_set_valign (header->priv->image, GTK_ALIGN_CENTER);
+	gtk_widget_add_css_class (header->priv->image, "player-cover");
 	gtk_widget_hide (header->priv->image);
 #else
 	gtk_widget_set_no_show_all (header->priv->image, TRUE);
@@ -511,17 +524,58 @@ rb_header_constructed (GObject *object)
 			  G_CALLBACK (player_volume_changed_cb),
 			  header);
 
+#if GTK_MAJOR_VERSION >= 4
+	{
+		GtkWidget *dock = gtk_center_box_new ();
+		GtkWidget *track = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
+		GtkWidget *timeline = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
+
+		gtk_widget_add_css_class (GTK_WIDGET (header), "player-dock");
+		gtk_widget_set_hexpand (dock, TRUE);
+		gtk_widget_set_valign (track, GTK_ALIGN_CENTER);
+		gtk_grid_set_row_spacing (GTK_GRID (header->priv->songbox), 2);
+		gtk_box_append (GTK_BOX (track), header->priv->image);
+		gtk_box_append (GTK_BOX (track), header->priv->songbox);
+		gtk_center_box_set_start_widget (GTK_CENTER_BOX (dock), track);
+
+		header->priv->transport = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
+		gtk_widget_add_css_class (header->priv->scale, "player-progress");
+		gtk_widget_set_size_request (header->priv->scale, 220, -1);
+		gtk_widget_set_halign (timeline, GTK_ALIGN_CENTER);
+		gtk_box_append (GTK_BOX (timeline), header->priv->scale);
+		gtk_box_append (GTK_BOX (timeline), header->priv->timebutton);
+		gtk_box_append (GTK_BOX (header->priv->transport), timeline);
+		gtk_center_box_set_center_widget (GTK_CENTER_BOX (dock), header->priv->transport);
+
+		header->priv->playback_options = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+		gtk_widget_set_valign (header->priv->playback_options, GTK_ALIGN_CENTER);
+		gtk_widget_add_css_class (header->priv->volume_button, "flat");
+		gtk_box_append (GTK_BOX (header->priv->playback_options), header->priv->volume_button);
+		gtk_center_box_set_end_widget (GTK_CENTER_BOX (dock), header->priv->playback_options);
+		gtk_grid_attach (GTK_GRID (header), dock, 0, 0, 1, 1);
+	}
+#else
 	gtk_grid_attach (GTK_GRID (header), header->priv->image, 0, 0, 1, 1);
 	gtk_grid_attach (GTK_GRID (header), header->priv->songbox, 2, 0, 1, 1);
 	gtk_grid_attach (GTK_GRID (header), header->priv->timebutton, 3, 0, 1, 1);
 	gtk_grid_attach (GTK_GRID (header), header->priv->scale, 4, 0, 1, 1);
 	gtk_grid_attach (GTK_GRID (header), header->priv->volume_button, 5, 0, 1, 1);
+#endif
 
 	/* currently, nothing sets this.  it should be set on track changes. */
 	header->priv->seekable = TRUE;
 
 	rb_header_sync (header);
 }
+
+#if GTK_MAJOR_VERSION >= 4
+void
+rb_header_set_playback_controls (RBHeader *header, GtkWidget *transport, GtkWidget *modes)
+{
+	gtk_box_prepend (GTK_BOX (header->priv->transport), transport);
+	gtk_box_prepend (GTK_BOX (header->priv->playback_options), modes);
+}
+#endif
 
 static void
 rb_header_dispose (GObject *object)

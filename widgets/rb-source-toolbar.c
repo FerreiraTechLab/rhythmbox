@@ -44,6 +44,9 @@ struct _RBSourceToolbarPrivate
 	RBSearchEntry *search_entry;
 	GtkWidget *search_popup;
 	GtkWidget *button_bar;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *flow;
+#endif
 	char *popup_path;
 
 	/* search state */
@@ -185,32 +188,45 @@ static void
 impl_constructed (GObject *object)
 {
 	RBSourceToolbar *toolbar;
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *blank;
+#endif
 	GMenuModel *toolbar_menu;
 
 	RB_CHAIN_GOBJECT_METHOD (rb_source_toolbar_parent_class, constructed, object);
 
 	toolbar = RB_SOURCE_TOOLBAR (object);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_add_css_class (GTK_WIDGET (toolbar), "source-toolbar");
+	toolbar->priv->flow = gtk_flow_box_new ();
+	gtk_flow_box_set_selection_mode (GTK_FLOW_BOX (toolbar->priv->flow), GTK_SELECTION_NONE);
+	gtk_flow_box_set_min_children_per_line (GTK_FLOW_BOX (toolbar->priv->flow), 1);
+	gtk_flow_box_set_max_children_per_line (GTK_FLOW_BOX (toolbar->priv->flow), 2);
+	gtk_flow_box_set_column_spacing (GTK_FLOW_BOX (toolbar->priv->flow), 8);
+	gtk_flow_box_set_row_spacing (GTK_FLOW_BOX (toolbar->priv->flow), 4);
+	gtk_widget_set_hexpand (toolbar->priv->flow, TRUE);
+	gtk_grid_attach (GTK_GRID (toolbar), toolbar->priv->flow, 0, 0, 1, 1);
+#endif
 
 	g_object_get (toolbar->priv->page,
 		      "toolbar-menu", &toolbar_menu,
 		      NULL);
 	if (toolbar_menu != NULL) {
 		toolbar->priv->button_bar = rb_button_bar_new (toolbar_menu, G_OBJECT (toolbar->priv->page));
-#if GTK_MAJOR_VERSION < 4
-		gtk_widget_show_all (toolbar->priv->button_bar);
-#endif
-		gtk_grid_attach (GTK_GRID (toolbar), toolbar->priv->button_bar, 0, 0, 2 ,1);
-		g_object_unref (toolbar_menu);
-	} else {
 #if GTK_MAJOR_VERSION >= 4
-		blank = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+		gtk_flow_box_append (GTK_FLOW_BOX (toolbar->priv->flow), toolbar->priv->button_bar);
 #else
+		gtk_widget_show_all (toolbar->priv->button_bar);
+		gtk_grid_attach (GTK_GRID (toolbar), toolbar->priv->button_bar, 0, 0, 2 ,1);
+#endif
+		g_object_unref (toolbar_menu);
+#if GTK_MAJOR_VERSION < 4
+	} else {
 		blank = gtk_toolbar_new ();
 		gtk_toolbar_set_style (GTK_TOOLBAR (blank), GTK_TOOLBAR_TEXT);
-#endif
 		gtk_widget_set_hexpand (blank, TRUE);
 		gtk_grid_attach (GTK_GRID (toolbar), blank, 0, 0, 2 ,1);
+#endif
 	}
 
 	/* search entry gets created later if required */
@@ -332,9 +348,9 @@ rb_source_toolbar_new (RBDisplayPage *page, GtkAccelGroup *accel_group)
 			       "page", page,
 #if GTK_MAJOR_VERSION < 4
 			       "accel-group", accel_group,
+			       "column-homogeneous", TRUE,
 #endif
 			       "column-spacing", 6,
-			       "column-homogeneous", TRUE,
 			       "row-spacing", 6,
 			       "row-homogeneous", TRUE,
 			       "margin-start", 6,
@@ -382,7 +398,13 @@ add_search_entry (RBSourceToolbar *toolbar, gboolean menu)
 	g_assert (toolbar->priv->search_entry == NULL);
 
 	toolbar->priv->search_entry = rb_search_entry_new (menu);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_hexpand (GTK_WIDGET (toolbar->priv->search_entry), TRUE);
+	gtk_widget_set_halign (GTK_WIDGET (toolbar->priv->search_entry), GTK_ALIGN_END);
+	gtk_flow_box_append (GTK_FLOW_BOX (toolbar->priv->flow), GTK_WIDGET (toolbar->priv->search_entry));
+#else
 	gtk_grid_attach (GTK_GRID (toolbar), GTK_WIDGET (toolbar->priv->search_entry), 2, 0, 1, 1);
+#endif
 
 	g_signal_connect (toolbar->priv->search_entry, "search", G_CALLBACK (search_cb), toolbar);
 #if GTK_MAJOR_VERSION >= 4

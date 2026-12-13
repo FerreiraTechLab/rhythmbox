@@ -34,22 +34,10 @@
 
 %>  
 <link rel="stylesheet" href="${stylesheet}" type="text/css" />
-<script language="javascript">
-    function swapClass (element, klass1, klass2) {
-        elt = document.getElementById(element);
-        elt.className = (elt.className == klass1) ? klass2 : klass1;
-    }
-    function swapText (element, text1, text2) {
-        elt = document.getElementById(element);
-        elt.innerHTML = (elt.innerHTML == text1) ? text2 : text1;
-    }
-    function toggle_vis (element) { 
-        swapClass(element, 'hidden', 'shown');
-        hide = ${ '"' + _("Hide all tracks") + '"' };
-        show = ${ '"' + _("Show all tracks") + '"' };
-        swapText('btn_'+element, hide, show);
-    }
-</script>
+<style>
+    details .hide-tracks, details[open] .show-tracks { display: none; }
+    details[open] .hide-tracks { display: inline; }
+</style>
 </head>
 <body>
 %if error is None:
@@ -78,10 +66,12 @@
     <p class="duration">${ s % (album_time, tracks) }</p>
     %endif
     %if 'tracklist' in entry:
-    <button id="btn_${entry['id'] | h}" onclick="toggle_vis(${entry['id'] | h})">
-    ${ _("Show all tracks") }
-    </button>
-    <table class="hidden" id="${entry['id'] | h}">
+    <details>
+    <summary>
+        <span class="show-tracks">${ _("Show all tracks") | h }</span>
+        <span class="hide-tracks">${ _("Hide all tracks") | h }</span>
+    </summary>
+    <table>
         %for num, title, time in entry['tracklist'] :
             <% 
                 time = sec2hms(time)
@@ -91,6 +81,7 @@
             <tr><td>${num}</td><td>${title | h}</td><td>${time}</td></tr>
         %endfor
     </table>
+    </details>
     %else:
     <p>${ _("Track list not available") }</p>
     %endif

@@ -44,7 +44,9 @@
 #include <gdk/gdkx.h>
 #endif
 #endif
-#if GTK_MAJOR_VERSION < 4
+#if GTK_MAJOR_VERSION >= 4
+#include <gudev/gudev.h>
+#else
 #include <brasero-media.h>
 #include <brasero-medium-monitor.h>
 #endif
@@ -79,10 +81,8 @@ struct _RBDiscRecorderPlugin
 	GAction        *copy_action;
 
 #if GTK_MAJOR_VERSION >= 4
-	GVolumeMonitor *volume_monitor;
-	GSubprocess    *writer_check;
-	gboolean        has_writer;
-	gboolean        recheck_writer;
+	GUdevClient *udev_client;
+	gboolean     has_writer;
 #endif
 };
 
@@ -553,26 +553,22 @@ rb_disc_recorder_has_burner (RBDiscRecorderPlugin *pi)
 
 
 static gboolean
-is_copy_available (RBDiscRecorderPlugin *pi)
+is_recording_available (RBDiscRecorderPlugin *pi)
 {
-	char *cmd;
+	g_autofree char *cmd = NULL;
 
 	if (!rb_disc_recorder_has_burner (pi))
 		return FALSE;
 
 	cmd = g_find_program_in_path ("brasero");
-	if (cmd == NULL)
-		return FALSE;
-
-	g_free (cmd);
-	return TRUE;
+	return cmd != NULL;
 }
 
 static void
 update_source (RBDiscRecorderPlugin *pi,
 	       RBShell            *shell)
 {
-	gboolean   playlist_active, is_audiocd_active;
+	gboolean playlist_active, is_audiocd_active, recording_available;
 	RBDisplayPage *selected_page;
 	const char *page_type;
 
@@ -597,7 +593,8 @@ update_source (RBDiscRecorderPlugin *pi,
 		is_audiocd_active = FALSE;
 	}
 
-	if (pi->enabled && playlist_active && rb_disc_recorder_has_burner (pi)) {
+	recording_available = pi->enabled && (playlist_active || is_audiocd_active) && is_recording_available (pi);
+	if (playlist_active && recording_available) {
 		RhythmDBQueryModel *model;
 
 		g_object_get (selected_page, "query-model", &model, NULL);
@@ -617,11 +614,7 @@ update_source (RBDiscRecorderPlugin *pi,
 		g_simple_action_set_enabled (G_SIMPLE_ACTION (pi->burn_action), FALSE);
 	}
 
-	if (pi->enabled && is_audiocd_active && is_copy_available (pi)) {
-		g_simple_action_set_enabled (G_SIMPLE_ACTION (pi->copy_action), TRUE);
-	} else {
-		g_simple_action_set_enabled (G_SIMPLE_ACTION (pi->copy_action), FALSE);
-	}
+	g_simple_action_set_enabled (G_SIMPLE_ACTION (pi->copy_action), is_audiocd_active && recording_available);
 
 	if (pi->selected_page != NULL) {
 		g_object_unref (pi->selected_page);
@@ -639,57 +632,49 @@ shell_selected_page_notify_cb (RBShell            *shell,
 }
 
 #if GTK_MAJOR_VERSION >= 4
-static void check_for_writer (RBDiscRecorderPlugin *pi);
+static gboolean
+has_cd_writer (GUdevClient *client)
+{
+	g_autoptr(GUdevEnumerator) enumerator = g_udev_enumerator_new (client);
+	GList *devices;
+	GList *l;
+	gboolean has_writer = FALSE;
+
+	g_udev_enumerator_add_match_subsystem (enumerator, "block");
+	g_udev_enumerator_add_match_property (enumerator, "ID_CDROM", "1");
+	devices = g_udev_enumerator_execute (enumerator);
+	for (l = devices; l != NULL; l = l->next) {
+		GUdevDevice *drive = l->data;
+
+		/* These are drive capabilities and are present with an empty tray. */
+		if (g_udev_device_get_property_as_boolean (drive, "ID_CDROM_CD_R") ||
+		    g_udev_device_get_property_as_boolean (drive, "ID_CDROM_CD_RW")) {
+			has_writer = TRUE;
+			break;
+		}
+	}
+	g_list_free_full (devices, g_object_unref);
+	return has_writer;
+}
 
 static void
-writer_check_done_cb (GObject *object, GAsyncResult *result, gpointer data)
+drive_changed_cb (GUdevClient *client, const char *action, GUdevDevice *device, RBDiscRecorderPlugin *pi)
 {
-	g_autoptr(RBDiscRecorderPlugin) pi = data;
-	GSubprocess *check = G_SUBPROCESS (object);
-	gboolean has_writer = g_subprocess_wait_check_finish (check, result, NULL);
-	RBShell *shell;
+	gboolean has_writer;
+	g_autoptr(RBShell) shell = NULL;
 
-	if (pi->writer_check != check)
+	/* Removal events may arrive without the properties of the device. */
+	if (!g_str_equal (action, "remove") &&
+	    !g_udev_device_get_property_as_boolean (device, "ID_CDROM"))
 		return;
 
-	g_clear_object (&pi->writer_check);
+	has_writer = has_cd_writer (client);
+	if (pi->has_writer == has_writer)
+		return;
+
 	pi->has_writer = has_writer;
 	g_object_get (pi, "object", &shell, NULL);
 	update_source (pi, shell);
-	g_object_unref (shell);
-
-	if (pi->recheck_writer) {
-		pi->recheck_writer = FALSE;
-		check_for_writer (pi);
-	}
-}
-
-/* libbrasero-media links to GTK 3, so query it in a separate process. */
-static void
-check_for_writer (RBDiscRecorderPlugin *pi)
-{
-	PeasPluginInfo *info;
-	g_autofree char *path = NULL;
-	g_autoptr(GError) error = NULL;
-
-	if (pi->writer_check != NULL) {
-		pi->recheck_writer = TRUE;
-		return;
-	}
-
-	info = peas_extension_base_get_plugin_info (PEAS_EXTENSION_BASE (pi));
-	path = g_build_filename (peas_plugin_info_get_module_dir (info), "rb-brasero-writer-check", NULL);
-	pi->writer_check = g_subprocess_new (G_SUBPROCESS_FLAGS_NONE, &error, path, NULL);
-	if (pi->writer_check != NULL)
-		g_subprocess_wait_check_async (pi->writer_check, NULL, writer_check_done_cb, g_object_ref (pi));
-	else
-		rb_debug ("unable to check for CD writers: %s", error->message);
-}
-
-static void
-drive_changed_cb (GVolumeMonitor *monitor, GDrive *drive, RBDiscRecorderPlugin *pi)
-{
-	check_for_writer (pi);
 }
 #endif
 
@@ -712,7 +697,12 @@ impl_activate (PeasActivatable *plugin)
 
 	rb_debug ("RBDiscRecorderPlugin activating");
 
-#if GTK_MAJOR_VERSION < 4
+#if GTK_MAJOR_VERSION >= 4
+	const char *subsystems[] = { "block", NULL };
+	pi->udev_client = g_udev_client_new (subsystems);
+	g_signal_connect (pi->udev_client, "uevent", G_CALLBACK (drive_changed_cb), pi);
+	pi->has_writer = has_cd_writer (pi->udev_client);
+#else
 	brasero_media_library_start ();
 #endif
 
@@ -740,14 +730,6 @@ impl_activate (PeasActivatable *plugin)
 
 	update_source (pi, shell);
 
-#if GTK_MAJOR_VERSION >= 4
-	pi->volume_monitor = g_volume_monitor_get ();
-	g_signal_connect (pi->volume_monitor, "drive-connected", G_CALLBACK (drive_changed_cb), pi);
-	g_signal_connect (pi->volume_monitor, "drive-disconnected", G_CALLBACK (drive_changed_cb), pi);
-	g_signal_connect (pi->volume_monitor, "drive-changed", G_CALLBACK (drive_changed_cb), pi);
-	check_for_writer (pi);
-#endif
-
 	g_object_unref (shell);
 }
 
@@ -764,13 +746,8 @@ impl_deactivate	(PeasActivatable *plugin)
 	rb_debug ("RBDiscRecorderPlugin deactivating");
 
 #if GTK_MAJOR_VERSION >= 4
-	g_signal_handlers_disconnect_by_data (pi->volume_monitor, pi);
-	g_clear_object (&pi->volume_monitor);
-	if (pi->writer_check != NULL)
-		g_subprocess_force_exit (pi->writer_check);
-	g_clear_object (&pi->writer_check);
+	g_clear_object (&pi->udev_client);
 	pi->has_writer = FALSE;
-	pi->recheck_writer = FALSE;
 #endif
 
 	update_source (pi, shell);

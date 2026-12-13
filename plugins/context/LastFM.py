@@ -34,7 +34,7 @@ gettext.install('rhythmbox', RB.locale_dir())
 
 # utility things for dealing with last.fm
 
-URL_PREFIX = 'http://ws.audioscrobbler.com/2.0/?method='
+URL_PREFIX = 'https://ws.audioscrobbler.com/2.0/?method='
 
 # this is probably john iacona's key
 API_KEY = '27151108bfce62e12c1f6341437e0e83'
@@ -55,4 +55,4 @@ def user_has_account():
         return False
 
 def datasource_link(path):
-    return "<a href='http://last.fm/'><img src='%s/img/lastfm.png'></a>" % path
+    return "<a href='https://www.last.fm/'><img src='%s/img/lastfm.png'></a>" % path

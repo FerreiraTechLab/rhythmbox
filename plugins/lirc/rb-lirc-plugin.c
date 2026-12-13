@@ -29,7 +29,6 @@
 #include <config.h>
 
 #include <string.h>
-#include <unistd.h>
 
 #include <glib.h>
 #include <glib-object.h>
@@ -68,6 +67,7 @@ struct _RBLircPlugin
 	RBShellPlayer *shell_player;
 	struct lirc_config *lirc_config;
 	GIOChannel *lirc_channel;
+	guint watch_id;
 };
 
 struct _RBLircPluginClass
@@ -92,18 +92,18 @@ rb_lirc_plugin_read_code (GIOChannel *source,
 			  GIOCondition condition,
 			  RBLircPlugin *plugin)
 {
-	char *code;
+	g_autofree char *code = NULL;
 	char *str = NULL;	/* owned by lirc config, must not be freed */
 	int ok;
 	gboolean processed = FALSE;
 
-	if (condition & (G_IO_ERR | G_IO_HUP)) {
+	if (condition & (G_IO_ERR | G_IO_HUP | G_IO_NVAL) || lirc_nextcode (&code) < 0) {
 		/* TODO: retry after a minute? */
 		rb_debug ("LIRC connection broken.  sorry.");
-		return FALSE;
+		plugin->watch_id = 0;
+		return G_SOURCE_REMOVE;
 	}
 
-	lirc_nextcode (&code);
 	if (code == NULL) {
 		rb_debug ("Got incomplete lirc code");
 		return TRUE;
@@ -164,12 +164,10 @@ rb_lirc_plugin_read_code (GIOChannel *source,
 			g_object_get (plugin, "object", &shell, NULL);
 			rb_shell_quit (shell, NULL);
 			g_object_unref (shell);
-			/* the plugin will have been deactivated, so we can't continue the loop */
-			break;
+			return G_SOURCE_REMOVE;
 		}
 		processed = TRUE;
 	} while (ok == 0);
-	g_free (code);
 
 	return TRUE;
 }
@@ -181,17 +179,13 @@ impl_activate (PeasActivatable *bplugin)
 	char *path;
 	RBLircPlugin *plugin = RB_LIRC_PLUGIN (bplugin);
 	RBShell *shell;
-
-	g_object_get (plugin, "object", &shell, NULL);
-
-	g_object_get (shell, "shell-player", &plugin->shell_player, NULL);
+	struct lirc_config *user_config = NULL;
 
 	rb_debug ("Activating lirc plugin");
 
 	fd = lirc_init ("Rhythmbox", 1);
 	if (fd < 0) {
 		rb_debug ("Couldn't initialize lirc");
-		g_object_unref (shell);
 		return;
 	}
 
@@ -199,53 +193,41 @@ impl_activate (PeasActivatable *bplugin)
 	path = rb_find_plugin_data_file (G_OBJECT (plugin), "rhythmbox_lirc_default");
 	if (path == NULL || lirc_readconfig (path, &plugin->lirc_config, NULL) == -1) {
 		g_free (path);
-		close (fd);
+		lirc_deinit ();
 		rb_debug ("Couldn't read lirc configuration");
-		g_object_unref (shell);
 		return;
 	}
 	g_free (path);
 
-	lirc_readconfig (NULL, &plugin->lirc_config, NULL);
+	if (lirc_readconfig (NULL, &user_config, NULL) == 0 && user_config != NULL) {
+		lirc_freeconfig (plugin->lirc_config);
+		plugin->lirc_config = user_config;
+	}
 
+	g_object_get (plugin, "object", &shell, NULL);
+	g_object_get (shell, "shell-player", &plugin->shell_player, NULL);
+	g_object_unref (shell);
 	plugin->lirc_channel = g_io_channel_unix_new (fd);
 	g_io_channel_set_encoding (plugin->lirc_channel, NULL, NULL);
 	g_io_channel_set_buffered (plugin->lirc_channel, FALSE);
-	g_io_add_watch (plugin->lirc_channel, G_IO_IN | G_IO_ERR | G_IO_HUP,
-			(GIOFunc) rb_lirc_plugin_read_code, plugin);
-
-	g_object_unref (shell);
+	plugin->watch_id = g_io_add_watch (plugin->lirc_channel, G_IO_IN | G_IO_ERR | G_IO_HUP | G_IO_NVAL,
+					  (GIOFunc) rb_lirc_plugin_read_code, plugin);
 }
 
 static void
 impl_deactivate	(PeasActivatable *bplugin)
 {
 	RBLircPlugin *plugin = RB_LIRC_PLUGIN (bplugin);
-	GError *error = NULL;
 
 	rb_debug ("Deactivating lirc plugin");
 
-	if (plugin->lirc_channel) {
-		g_io_channel_shutdown (plugin->lirc_channel, FALSE, &error);
-		if (error != NULL) {
-			g_warning ("Couldn't destroy lirc connection: %s",
-				   error->message);
-			g_error_free (error);
-		}
-		plugin->lirc_channel = NULL;
-	}
-
-	if (plugin->lirc_config) {
-		lirc_freeconfig (plugin->lirc_config);
-		plugin->lirc_config = NULL;
-
+	g_clear_handle_id (&plugin->watch_id, g_source_remove);
+	if (plugin->lirc_channel != NULL) {
+		g_clear_pointer (&plugin->lirc_channel, g_io_channel_unref);
 		lirc_deinit ();
 	}
-
-	if (plugin->shell_player) {
-		g_object_unref (G_OBJECT (plugin->shell_player));
-		plugin->shell_player = NULL;
-	}
+	g_clear_pointer (&plugin->lirc_config, lirc_freeconfig);
+	g_clear_object (&plugin->shell_player);
 }
 
 G_MODULE_EXPORT void

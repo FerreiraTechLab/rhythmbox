@@ -1,7 +1,9 @@
 option('gtk4', type: 'boolean', value: false,
        description: 'Build the GTK 4 version of Rhythmbox')
+option('context', type: 'feature', value: 'disabled',
+       description: 'Enable the WebKitGTK context pane plugin')
 option('brasero', type: 'feature', value: 'auto',
-       description: 'Enable disc burning support using libbrasero-media')
+       description: 'Enable disc burning support using Brasero')
 option('daap', type: 'feature', value: 'disabled',
        description: 'Enable DAAP sharing support using libdmapsharing')
 option('fm_radio', type: 'feature', value: 'auto',

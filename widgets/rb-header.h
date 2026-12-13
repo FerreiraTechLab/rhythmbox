@@ -65,6 +65,12 @@ GType		rb_header_get_type		(void);
 RBHeader *	rb_header_new			(RBShellPlayer *shell_player,
 						 RhythmDB *db);
 
+#if GTK_MAJOR_VERSION >= 4
+void		rb_header_set_playback_controls (RBHeader *header,
+						 GtkWidget *transport,
+						 GtkWidget *modes);
+#endif
+
 G_END_DECLS
 
 #endif /* __RB_HEADER_H */

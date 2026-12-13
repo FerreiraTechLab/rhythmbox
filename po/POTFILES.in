@@ -102,6 +102,7 @@ plugins/context/LinksTab.py
 plugins/context/LyricsTab.py
 plugins/context/tmpl/album-tmpl.html
 plugins/context/tmpl/artist-tmpl.html
+plugins/context/tmpl/links-tmpl.html
 plugins/context/tmpl/loading.html
 plugins/context/tmpl/lyrics-tmpl.html
 plugins/daap/daap.plugin.desktop.in

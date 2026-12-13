@@ -305,7 +305,11 @@ impl_constructed (GObject *object)
 
 	bar = RB_BUTTON_BAR (object);
 
+#if GTK_MAJOR_VERSION >= 4
+	bar->priv->size_group = gtk_size_group_new (GTK_SIZE_GROUP_NONE);
+#else
 	bar->priv->size_group = gtk_size_group_new (GTK_SIZE_GROUP_HORIZONTAL);
+#endif
 
 	bar->priv->handlers = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_object_unref);
 

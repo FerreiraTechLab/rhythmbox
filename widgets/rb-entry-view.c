@@ -1711,6 +1711,10 @@ rb_entry_view_append_column (RBEntryView *view,
 		g_free (cell_data);
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	g_object_set (renderer, "ypad", 5, NULL);
+#endif
+
 	if (resizable)
 		gtk_tree_view_column_set_resizable (column, TRUE);
 

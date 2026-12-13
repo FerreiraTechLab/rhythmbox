@@ -378,8 +378,14 @@ rb_grilo_source_constructed (GObject *object)
 	gtk_tree_selection_set_mode (selection, GTK_SELECTION_SINGLE);	/* should be multiple eventually */
 	g_signal_connect (selection, "changed", G_CALLBACK (browser_selection_changed_cb), source);
 
+#if GTK_MAJOR_VERSION >= 4
+	scrolled = gtk_scrolled_window_new ();
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled), source->priv->browser_view);
+	gtk_widget_set_vexpand (scrolled, TRUE);
+#else
 	scrolled = gtk_scrolled_window_new (NULL, NULL);
-	gtk_scrolled_window_set_shadow_type (GTK_SCROLLED_WINDOW (scrolled), GTK_SHADOW_NONE);
+	gtk_container_add (GTK_CONTAINER (scrolled), source->priv->browser_view);
+#endif
 	adjustment = gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (scrolled));
 	g_signal_connect (adjustment, "changed", G_CALLBACK (scroll_adjust_changed_cb), source);
 	g_signal_connect (adjustment, "value-changed", G_CALLBACK (scroll_adjust_value_changed_cb), source);
@@ -392,31 +398,57 @@ rb_grilo_source_constructed (GObject *object)
 		g_object_set (source->priv->search_entry, "explicit-mode", TRUE, NULL);
 		g_signal_connect (source->priv->search_entry, "search", G_CALLBACK (search_cb), source);
 		g_signal_connect (source->priv->search_entry, "activate", G_CALLBACK (search_cb), source);
+#if GTK_MAJOR_VERSION >= 4
+		gtk_widget_set_margin_top (GTK_WIDGET (source->priv->search_entry), 6);
+		gtk_widget_set_margin_bottom (GTK_WIDGET (source->priv->search_entry), 6);
+		gtk_box_append (GTK_BOX (browserbox), GTK_WIDGET (source->priv->search_entry));
+#else
 		gtk_box_pack_start (GTK_BOX (browserbox), GTK_WIDGET (source->priv->search_entry), FALSE, FALSE, 6);
+#endif
 	}
-	gtk_container_add (GTK_CONTAINER (scrolled), source->priv->browser_view);
-	gtk_box_pack_start (GTK_BOX (browserbox), scrolled, TRUE, TRUE, 0);
-
 	mainbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (browserbox), scrolled);
+	gtk_widget_set_vexpand (mainbox, TRUE);
+	gtk_box_append (GTK_BOX (source), mainbox);
+#else
+	gtk_box_pack_start (GTK_BOX (browserbox), scrolled, TRUE, TRUE, 0);
 	gtk_box_pack_start (GTK_BOX (source), mainbox, TRUE, TRUE, 0);
+#endif
 
 	/* info bar */
 	source->priv->info_bar_label = gtk_label_new ("");
 	source->priv->info_bar = gtk_info_bar_new ();
 	gtk_info_bar_set_message_type (GTK_INFO_BAR (source->priv->info_bar), GTK_MESSAGE_INFO);
 	gtk_info_bar_add_button (GTK_INFO_BAR (source->priv->info_bar), _("Fetch more tracks"), GTK_RESPONSE_OK);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_info_bar_add_child (GTK_INFO_BAR (source->priv->info_bar), source->priv->info_bar_label);
+	gtk_widget_hide (source->priv->info_bar);
+#else
 	gtk_container_add (GTK_CONTAINER (gtk_info_bar_get_content_area (GTK_INFO_BAR (source->priv->info_bar))),
 			   source->priv->info_bar_label);
 	gtk_widget_show (GTK_WIDGET (source->priv->info_bar_label));
 	gtk_widget_set_no_show_all (GTK_WIDGET (source->priv->info_bar), TRUE);
+#endif
 	g_signal_connect (source->priv->info_bar, "response", G_CALLBACK (fetch_more_cb), source);
 
 	/* don't allow the browser to be hidden? */
 	source->priv->paned = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
 	rb_source_bind_settings (RB_SOURCE (source), GTK_WIDGET (source->priv->entry_view), source->priv->paned, NULL, TRUE);
-	gtk_paned_pack1 (GTK_PANED (source->priv->paned), browserbox, FALSE, FALSE);
-
 	vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (GTK_WIDGET (source->priv->entry_view), TRUE);
+	gtk_box_append (GTK_BOX (vbox), GTK_WIDGET (source->priv->entry_view));
+	gtk_box_append (GTK_BOX (vbox), source->priv->info_bar);
+	gtk_paned_set_start_child (GTK_PANED (source->priv->paned), browserbox);
+	gtk_paned_set_resize_start_child (GTK_PANED (source->priv->paned), FALSE);
+	gtk_paned_set_shrink_start_child (GTK_PANED (source->priv->paned), FALSE);
+	gtk_paned_set_end_child (GTK_PANED (source->priv->paned), vbox);
+	gtk_paned_set_shrink_end_child (GTK_PANED (source->priv->paned), FALSE);
+	gtk_widget_set_vexpand (source->priv->paned, TRUE);
+	gtk_box_append (GTK_BOX (mainbox), source->priv->paned);
+#else
+	gtk_paned_pack1 (GTK_PANED (source->priv->paned), browserbox, FALSE, FALSE);
 	gtk_box_pack_start (GTK_BOX (vbox), GTK_WIDGET (source->priv->entry_view), TRUE, TRUE, 0);
 	gtk_box_pack_start (GTK_BOX (vbox), source->priv->info_bar, FALSE, FALSE, 0);
 	gtk_paned_pack2 (GTK_PANED (source->priv->paned), vbox, TRUE, FALSE);
@@ -424,6 +456,7 @@ rb_grilo_source_constructed (GObject *object)
 	gtk_box_pack_start (GTK_BOX (mainbox), source->priv->paned, TRUE, TRUE, 0);
 
 	gtk_widget_show_all (GTK_WIDGET (source));
+#endif
 }
 
 RBSource *

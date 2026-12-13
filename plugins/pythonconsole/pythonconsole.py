@@ -32,19 +32,20 @@
 # Bits from gedit Python Console Plugin
 #     Copyrignt (C), 2005 Raphaël Slinckx
 
-import string
+from contextlib import redirect_stderr, redirect_stdout
 import sys
 import re
 import os
 import traceback
 
-from gi.repository import GLib, Gtk, Gdk, Gio, GObject, Pango, Peas
+from gi.repository import GLib, Gtk, Gdk, Gio, GObject, Peas
 from gi.repository import RB
 
 import gettext
 gettext.install('rhythmbox', RB.locale_dir())
 
 DEBUG_PORT = 5678
+GTK4 = Gtk.get_major_version() >= 4
 
 try:
 	import rpdb2
@@ -67,6 +68,9 @@ class PythonConsolePlugin(GObject.Object, Peas.Activatable):
 	def __init__(self):
 		GObject.Object.__init__(self)
 		self.window = None
+		self.console = None
+		self.dialogs = set()
+		self.winpdb_start_id = 0
 		
 	def do_activate(self):
 		shell = self.object
@@ -114,31 +118,43 @@ class PythonConsolePlugin(GObject.Object, Peas.Activatable):
 		app.remove_action("python-debugger-debugpy")
 		self.debugpy_action = None
 		
-		if self.window is not None:
-			self.window.destroy()
+		if self.winpdb_start_id:
+			GLib.source_remove(self.winpdb_start_id)
+			self.winpdb_start_id = 0
+		for dialog in self.dialogs:
+			dialog.destroy()
+		self.dialogs.clear()
 
+		if self.window is not None:
+			window = self.window
+			self.console_closed(window)
+			window.destroy()
 
 	def show_console(self, action, parameter, shell):
-		if not self.window:
-			ns = {'__builtins__' : __builtins__, 
+		if self.window is None:
+			ns = {'__builtins__' : __builtins__,
 			      'RB' : RB,
 			      'shell' : shell}
-			console = PythonConsole(namespace = ns, 
-			                        destroy_cb = self.destroy_console)
-			console.set_size_request(600, 400)
-			console.eval('print("' + \
-			             _("You can access the main window " \
-			             "through the \'shell\' variable :") +
-			             '\\n%s" % shell)', False)
+			window = Gtk.Window(title='Rhythmbox Python Console', transient_for=shell.props.window)
+			window.set_default_size(600, 400)
+			self.window = window
+			self.console = PythonConsole(ns, window.close)
+			message = _("You can access the main window through the 'shell' variable :")
+			self.console.eval("print(%r, shell, sep='\\n')" % message)
+			window.connect('close-request' if GTK4 else 'delete-event', self.console_closed)
+			if GTK4:
+				window.set_child(self.console.widget)
+			else:
+				window.add(self.console.widget)
+				self.console.widget.show_all()
 
-			self.window = Gtk.Window()
-			self.window.set_title('Rhythmbox Python Console')
-			self.window.add(console)
-			self.window.connect('destroy', self.destroy_console)
-			self.window.show_all()
-		else:
-			self.window.show_all()
-		self.window.grab_focus()
+		self.window.present()
+		self.console.view.grab_focus()
+
+	def console_closed(self, window, *args):
+		self.window = None
+		self.console = None
+		return False
 
 	def attach_winpdb(self, action, parameter, shell):
 		if have_rpdb2 is False:
@@ -148,22 +164,25 @@ class PythonConsolePlugin(GObject.Object, Peas.Activatable):
 
 		pwd_path = os.path.join(RB.user_data_dir(), "rpdb2_password")
 		msg = _("After you press OK, Rhythmbox will wait until you connect to it with winpdb or rpdb2. If you have not set a debugger password in the file %s, it will use the default password ('rhythmbox').") % pwd_path
-		dialog = Gtk.MessageDialog(None, 0, Gtk.MessageType.INFO, Gtk.ButtonsType.OK_CANCEL, msg)
-		if dialog.run() == Gtk.ResponseType.OK:
-			password = "rhythmbox"
-			if os.path.exists(pwd_path):
-				pwd_file = open(pwd_path)
-				password = pwd_file.read().rstrip()
-				pwd_file.close()
-
-			def start_debugger(password):
-				rpdb2.start_embedded_debugger(password)
-				return False
-
-			GLib.idle_add(start_debugger, password)
-		dialog.destroy()
+		self.message_dialog(msg, buttons=Gtk.ButtonsType.OK_CANCEL, accept=self.queue_winpdb, data=pwd_path)
 		return False
-	
+
+	def queue_winpdb(self, pwd_path):
+		if self.winpdb_start_id == 0:
+			self.winpdb_start_id = GLib.idle_add(self.start_winpdb, pwd_path)
+
+	def start_winpdb(self, pwd_path):
+		self.winpdb_start_id = 0
+		password = "rhythmbox"
+		try:
+			with open(pwd_path) as pwd_file:
+				password = pwd_file.read().rstrip()
+		except FileNotFoundError:
+			pass
+
+		rpdb2.start_embedded_debugger(password)
+		return GLib.SOURCE_REMOVE
+
 	def enable_debugpy(self, action, parameter, shell):
 		if have_debugpy is False:
 			self.missing_python_module("debugpy", "debugpy")
@@ -186,20 +205,21 @@ class PythonConsolePlugin(GObject.Object, Peas.Activatable):
 		msg = _("The %s Python module is not available. Install the module and then restart Rhythmbox to enable debugging with %s.") % (module, debugger)
 		self.message_dialog(msg, Gtk.MessageType.ERROR)
 
-	def message_dialog(self, msg, msgtype=Gtk.MessageType.INFO):
-		dialog = Gtk.MessageDialog(None, 0, msgtype, Gtk.ButtonsType.OK, msg)
-		dialog.connect("response", self.message_dialog_response)
-		dialog.show()
+	def message_dialog(self, msg, msgtype=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.OK, accept=None, data=None):
+		dialog = Gtk.MessageDialog(transient_for=self.object.props.window, modal=True,
+					   destroy_with_parent=True, message_type=msgtype, buttons=buttons, text=msg)
+		self.dialogs.add(dialog)
+		dialog.connect("response", self.message_dialog_response, accept, data)
+		dialog.present()
 
-
-	def message_dialog_response(self, dialog, rsp):
+	def message_dialog_response(self, dialog, response, accept, data):
+		self.dialogs.discard(dialog)
 		dialog.destroy()
+		if response == Gtk.ResponseType.OK and accept is not None:
+			accept(data)
 
-	def destroy_console(self, *args):
-		self.window.destroy()
-		self.window = None
 
-class PythonConsole(Gtk.ScrolledWindow):
+class PythonConsole:
 
 	def get_end_iter(self):
 		return self.view.get_buffer().get_end_iter()
@@ -207,17 +227,17 @@ class PythonConsole(Gtk.ScrolledWindow):
 	def get_iter_at_mark(self, mark):
 		return self.view.get_buffer().get_iter_at_mark(mark)
 
-	def __init__(self, namespace = {}, destroy_cb = None):
-		Gtk.ScrolledWindow.__init__(self)
-
-		self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
-		self.set_shadow_type(Gtk.ShadowType.NONE)
+	def __init__(self, namespace, close):
+		self.widget = Gtk.ScrolledWindow()
+		self.widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
 		self.view = Gtk.TextView()
-		self.view.modify_font(Pango.font_description_from_string('Monospace'))
+		self.view.set_monospace(True)
 		self.view.set_editable(True)
 		self.view.set_wrap_mode(Gtk.WrapMode.CHAR)
-		self.add(self.view)
-		self.view.show()
+		if GTK4:
+			self.widget.set_child(self.view)
+		else:
+			self.widget.add(self.view)
 
 		buffer = self.view.get_buffer()
 		self.normal = buffer.create_tag("normal")
@@ -229,7 +249,7 @@ class PythonConsole(Gtk.ScrolledWindow):
 		self.__spaces_pattern = re.compile(r'^\s+')		
 		self.namespace = namespace
 
-		self.destroy_cb = destroy_cb
+		self.close = close
 
 		self.block_command = False
 
@@ -249,19 +269,32 @@ class PythonConsole(Gtk.ScrolledWindow):
 		self.stderr = gtkoutfile(self, sys.stderr.fileno(), self.error)
 
 		# Signals
-		self.view.connect("key-press-event", self.__key_press_event_cb)
+		if GTK4:
+			keys = Gtk.EventControllerKey.new()
+			keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+			keys.connect("key-pressed", self.__key_pressed_cb)
+			self.view.add_controller(keys)
+		else:
+			self.view.connect("key-press-event", self.__key_press_event_cb)
 		buffer.connect("mark-set", self.__mark_set_cb)
 
+	def __key_pressed_cb(self, controller, keyval, keycode, state):
+		return self.__handle_key(keyval, state)
 
 	def __key_press_event_cb(self, view, event):
-		if event.keyval == Gdk.KEY_D and \
-		   event.state == Gdk.ModifierType.CONTROL_MASK:
-			self.destroy()
-		
-		elif event.keyval == Gdk.KEY_Return and \
-		     event.state == Gdk.ModifierType.CONTROL_MASK:
+		return self.__handle_key(event.keyval, event.state)
+
+	def __handle_key(self, keyval, state):
+		modifiers = state & Gtk.accelerator_get_default_mod_mask()
+		enter = keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
+
+		if Gdk.keyval_to_lower(keyval) == Gdk.KEY_d and modifiers == Gdk.ModifierType.CONTROL_MASK:
+			self.close()
+			return True
+
+		if enter and modifiers == Gdk.ModifierType.CONTROL_MASK:
 			# Get the command
-			buffer = view.get_buffer()
+			buffer = self.view.get_buffer()
 			inp_mark = buffer.get_mark("input")
 			inp = self.get_iter_at_mark(inp_mark)
 			cur = self.get_end_iter()
@@ -285,9 +318,9 @@ class PythonConsole(Gtk.ScrolledWindow):
 			GLib.idle_add(self.scroll_to_end)
 			return True
 		
-		elif event.keyval == Gdk.KEY_Return:
+		elif enter:
 			# Get the marks
-			buffer = view.get_buffer()
+			buffer = self.view.get_buffer()
 			lin_mark = buffer.get_mark("input-line")
 			inp_mark = buffer.get_mark("input")
 
@@ -329,41 +362,36 @@ class PythonConsole(Gtk.ScrolledWindow):
 			GLib.idle_add(self.scroll_to_end)
 			return True
 
-		elif event.keyval == Gdk.KEY_KP_Down or \
-		     event.keyval == Gdk.KEY_Down:
+		elif keyval in (Gdk.KEY_KP_Down, Gdk.KEY_Down):
 			# Next entry from history
-			view.emit_stop_by_name("key_press_event")
 			self.history_down()
 			GLib.idle_add(self.scroll_to_end)
 			return True
 
-		elif event.keyval == Gdk.KEY_KP_Up or \
-		     event.keyval == Gdk.KEY_Up:
+		elif keyval in (Gdk.KEY_KP_Up, Gdk.KEY_Up):
 			# Previous entry from history
-			view.emit_stop_by_name("key_press_event")
 			self.history_up()
 			GLib.idle_add(self.scroll_to_end)
 			return True
 
-		elif event.keyval == Gdk.KEY_KP_Left or \
-		     event.keyval == Gdk.KEY_Left or \
-		     event.keyval == Gdk.KEY_BackSpace:
-			buffer = view.get_buffer()
+		elif keyval in (Gdk.KEY_KP_Left, Gdk.KEY_Left, Gdk.KEY_BackSpace):
+			buffer = self.view.get_buffer()
 			inp = self.get_iter_at_mark(buffer.get_mark("input"))
 			cur = self.get_iter_at_mark(buffer.get_insert())
 			return inp.compare(cur) == 0
 
-		elif event.keyval == Gdk.KEY_Home:
+		elif keyval in (Gdk.KEY_Home, Gdk.KEY_KP_Home):
 			# Go to the begin of the command instead of the begin of
 			# the line
-			buffer = view.get_buffer()
+			buffer = self.view.get_buffer()
 			inp = self.get_iter_at_mark(buffer.get_mark("input"))
-			if event.state == Gdk.ModifierType.SHIFT_MASK:
+			if modifiers == Gdk.ModifierType.SHIFT_MASK:
 				buffer.move_mark_by_name("insert", inp)
 			else:
 				buffer.place_cursor(inp)
 			return True
-		
+
+		return False
 	def __mark_set_cb(self, buffer, iter, name):
 		input = self.get_iter_at_mark(buffer.get_mark("input"))
 		pos   = self.get_iter_at_mark(buffer.get_insert())
@@ -405,9 +433,9 @@ class PythonConsole(Gtk.ScrolledWindow):
 			self.set_command_line(self.history[self.history_pos])
 	
 	def scroll_to_end(self):
-		iter = self.get_end_iter()
-		self.view.scroll_to_iter(iter, 0.0, False, 0.5, 0.5)
-		return False
+		if self.view.get_realized():
+			self.view.scroll_to_iter(self.get_end_iter(), 0.0, False, 0.5, 0.5)
+		return GLib.SOURCE_REMOVE
 
 	def write(self, text, tag = None):
 		buffer = self.view.get_buffer()
@@ -418,7 +446,6 @@ class PythonConsole(Gtk.ScrolledWindow):
 			offset = iter.get_offset()
 			buffer.insert(iter, text)
 
-			start_iter = Gtk.TextIter()
 			start_iter = buffer.get_iter_at_offset(offset)
 			buffer.apply_tag(tag, start_iter, self.get_end_iter())
 		GLib.idle_add(self.scroll_to_end)
@@ -444,32 +471,23 @@ class PythonConsole(Gtk.ScrolledWindow):
 		buffer.insert(cur, ">>> ")
 		cur = self.get_end_iter()
 		buffer.move_mark_by_name("input", cur)
-		self.view.scroll_to_iter(self.get_end_iter(), 0.0, False, 0.5, 0.5)
+		self.scroll_to_end()
 	
 	def __run(self, command):
-		sys.stdout, self.stdout = self.stdout, sys.stdout
-		sys.stderr, self.stderr = self.stderr, sys.stderr
-		
-		try:
+		with redirect_stdout(self.stdout), redirect_stderr(self.stderr):
 			try:
-				r = eval(command, self.namespace, self.namespace)
-				if r is not None:
-					print(repr(r))
-			except SyntaxError:
-				exec(command, self.namespace)
-		except:
-			if hasattr(sys, 'last_type') and sys.last_type == SystemExit:
-				self.destroy()
-			else:
+				try:
+					expression = compile(command, "<console>", "eval")
+				except SyntaxError:
+					exec(command, self.namespace)
+				else:
+					result = eval(expression, self.namespace)
+					if result is not None:
+						print(repr(result))
+			except SystemExit:
+				self.close()
+			except BaseException:
 				traceback.print_exc()
-		finally:
-			sys.stdout, self.stdout = self.stdout, sys.stdout
-			sys.stderr, self.stderr = self.stderr, sys.stderr
-
-
-	def destroy(self):
-		if self.destroy_cb is not None:
-			self.destroy_cb()
 		
 class gtkoutfile:
 	"""A fake output file object.  It sends output to a TK test widget,

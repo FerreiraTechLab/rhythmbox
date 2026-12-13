@@ -34,7 +34,6 @@ from mako.template import Template
 import rb
 import LastFM
 
-from gi.repository import WebKit
 from gi.repository import GObject, Gtk
 from gi.repository import RB
 
@@ -48,12 +47,11 @@ class ArtistTab (GObject.GObject):
                                 (GObject.TYPE_STRING,))
     }
 
-    def __init__ (self, shell, buttons, ds, view):
+    def __init__ (self, shell, ds, view):
         GObject.GObject.__init__ (self)
         self.shell      = shell
         self.sp         = shell.props.shell_player
         self.db         = shell.props.db
-        self.buttons    = buttons
 
         self.button     = Gtk.ToggleButton (label=_("Artist"))
         self.datasource = ds
@@ -61,12 +59,8 @@ class ArtistTab (GObject.GObject):
         self.artist     = None
         self.active     = False
 
-        self.button.show()
-        self.button.set_relief (Gtk.ReliefStyle.NONE)
-        self.button.set_focus_on_click(False)
         self.button.connect ('clicked', 
             lambda button : self.emit('switch-tab', 'artist'))
-        buttons.pack_start (self.button, True, True, 0)
 
     def activate (self):
         print("activating Artist Tab")
@@ -87,17 +81,17 @@ class ArtistTab (GObject.GObject):
         artist = entry.get_string (RB.RhythmDBPropType.ARTIST)
 
         if self.active and self.artist != artist:
-            self.datasource.fetch_artist_data (artist)
             self.view.loading (artist)
+            self.datasource.fetch_artist_data (artist)
         else:
             self.view.load_view()
         self.artist = artist
 
 class ArtistView (GObject.GObject):
 
-    def __init__ (self, shell, plugin, webview, ds):
+    def __init__ (self, shell, plugin, render, ds):
         GObject.GObject.__init__ (self)
-        self.webview  = webview
+        self.render   = render
         self.ds       = ds
         self.shell    = shell
         self.plugin   = plugin
@@ -110,7 +104,7 @@ class ArtistView (GObject.GObject):
         self.connect_signals ()
 
     def load_view (self):
-        self.webview.load_string (self.file, 'text/html', 'utf-8', self.basepath)
+        self.render(self.file, self.basepath + '/')
 
     def loading (self, current_artist):
         self.loading_file = self.loading_template.render (
@@ -118,7 +112,7 @@ class ArtistView (GObject.GObject):
             info     = _("Loading biography for %s") % current_artist,
             song     = "",
             basepath = self.basepath)
-        self.webview.load_string (self.loading_file, 'text/html', 'utf-8', self.basepath)
+        self.render(self.loading_file, self.basepath + '/')
 
     def load_tmpl (self):
         self.path = rb.find_plugin_file(self.plugin, 'tmpl/artist-tmpl.html')

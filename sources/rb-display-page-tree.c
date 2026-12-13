@@ -536,6 +536,13 @@ rb_display_page_tree_select (RBDisplayPageTree *display_page_tree,
 	}
 
 	if (defer == FALSE) {
+#if GTK_MAJOR_VERSION >= 4
+		GtkTreePath *parent = gtk_tree_path_copy (path);
+
+		if (gtk_tree_path_up (parent) && gtk_tree_path_get_depth (parent) > 0)
+			gtk_tree_view_expand_to_path (GTK_TREE_VIEW (display_page_tree->priv->treeview), parent);
+		gtk_tree_path_free (parent);
+#endif
 		gtk_tree_selection_select_iter (display_page_tree->priv->selection, &iter);
 	}
 
@@ -860,7 +867,7 @@ impl_constructed (GObject *object)
 
 	display_page_tree->priv->treeview = gtk_tree_view_new_with_model (GTK_TREE_MODEL (display_page_tree->priv->page_model));
 #if GTK_MAJOR_VERSION >= 4
-	gtk_widget_add_css_class (display_page_tree->priv->treeview, "sidebar");
+	gtk_widget_add_css_class (display_page_tree->priv->treeview, "navigation-list");
 #else
 	gtk_style_context_add_class (gtk_widget_get_style_context (display_page_tree->priv->treeview), GTK_STYLE_CLASS_SIDEBAR);
 #endif
@@ -968,6 +975,9 @@ impl_constructed (GObject *object)
 	/* Set up the name column */
 	renderer = gtk_cell_renderer_text_new ();
 	g_object_set (renderer, "ellipsize", PANGO_ELLIPSIZE_END, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	g_object_set (renderer, "ypad", 5, NULL);
+#endif
 	gtk_tree_view_column_pack_start (display_page_tree->priv->main_column, renderer, TRUE);
 	gtk_tree_view_column_set_cell_data_func (display_page_tree->priv->main_column,
 						 renderer,

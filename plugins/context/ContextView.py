@@ -24,210 +24,192 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301  USA.
 
+from functools import partial
+from html import escape
 import os
 
-import ArtistTab as at
-import AlbumTab as abt
-import LyricsTab as lt
-import LinksTab as lit
+import gi
+from gi.repository import Gdk, Gio, GLib, Gtk, RB
 
+import AlbumTab as abt
+import ArtistTab as at
+import LinksTab as lit
+import LyricsTab as lt
 import rb
-from gi.repository import GObject, Gtk, Gdk, Pango, Gio, GLib
-from gi.repository import RB
-from gi.repository import WebKit
+
+GTK4 = Gtk.get_major_version() >= 4
+if GTK4:
+    gi.require_version('WebKit', '6.0')
+    from gi.repository import WebKit
+else:
+    gi.require_version('WebKit2', '4.1')
+    from gi.repository import WebKit2 as WebKit
 
 import gettext
 gettext.install('rhythmbox', RB.locale_dir())
 
-class ContextView (GObject.GObject):
 
-    def __init__ (self, shell, plugin):
-        GObject.GObject.__init__ (self)
+class ContextView:
+
+    def __init__(self, shell, plugin):
         self.shell = shell
         self.sp = shell.props.shell_player
         self.db = shell.props.db
         self.plugin = plugin
-        
-        self.current_artist = None
-        self.current_album = None
-        self.current_song = None
         self.visible = True
+        self.current = 'artist'
 
-        # cache for artist/album information: valid for a month, can be used indefinitely
-        # if offline, discarded if unused for six months
-        self.info_cache = rb.URLCache(name = 'info',
-                                      path = os.path.join('context-pane', 'info'),
-                                      refresh = 30,
-                                      discard = 180)
-        # cache for rankings (artist top tracks and top albums): valid for a week,
-        # can be used for a month if offline
-        self.ranking_cache = rb.URLCache(name = 'ranking',
-                                         path = os.path.join('context-pane', 'ranking'),
-                                         refresh = 7,
-                                         lifetime = 30)
-
-        # maybe move this into an idle handler?
+        # Preserve cached information and rankings for offline use.
+        self.info_cache = rb.URLCache(name='info',
+                                      path=os.path.join('context-pane', 'info'),
+                                      refresh=30, discard=180)
+        self.ranking_cache = rb.URLCache(name='ranking',
+                                         path=os.path.join('context-pane', 'ranking'),
+                                         refresh=7, lifetime=30)
         self.info_cache.clean()
         self.ranking_cache.clean()
 
-        self.init_gui ()
+        self.init_gui()
         self.init_tabs()
+        self.show_empty()
+        self.tab[self.current].activate()
+        self.player_handlers = [
+            self.sp.connect('playing-changed', self.playing_changed_cb),
+            self.sp.connect('playing-song-changed', self.playing_changed_cb),
+        ]
 
-        self.connect_signals ()
+        action = Gio.SimpleAction.new_stateful('view-context-pane', None, GLib.Variant.new_boolean(True))
+        action.connect('activate', self.toggle_visibility)
+        shell.props.window.add_action(action)
+        item = Gio.MenuItem.new(label=_('Context Pane'), detailed_action='win.view-context-pane')
+        shell.props.application.add_plugin_menu_item('view', 'view-context-pane', item)
 
-        # Set currently displayed tab
-        # TODO: make this persistent via gsettings key
-        self.current = 'artist'
-        self.tab[self.current].activate ()
-
-        app = shell.props.application
-        action = Gio.SimpleAction.new_stateful("view-context-pane", None, GLib.Variant.new_boolean(True))
-        action.connect("activate", self.toggle_visibility, None)
-
-        window = shell.props.window
-        window.add_action(action)
-
-        item = Gio.MenuItem.new(label=_("Context Pane"), detailed_action="win.view-context-pane")
-        app.add_plugin_menu_item("view", "view-context-pane", item)
-
-
-    def deactivate (self, shell):
-        self.shell = None
-        self.disconnect_signals ()
-        self.player_cb_ids = None
-        self.tab_cb_ids = None
-        self.sp = None
-        self.db = None
-        self.plugin = None
-        self.tab = None
-        self.ds = None
-        self.view = None
+    def deactivate(self, shell):
+        for handler in self.player_handlers:
+            self.sp.disconnect(handler)
+        for key, handler in self.tab_handlers.items():
+            self.tab[key].disconnect(handler)
+        self.ds['lyrics'].disconnect_metadata()
+        self.webview.disconnect(self.policy_handler)
+        self.webview.stop_loading()
         if self.visible:
-            shell.remove_widget (self.vbox, RB.ShellUILocation.RIGHT_SIDEBAR)
-            self.visible = False
-        self.vbox = None
-        self.webview = None
-        self.websettings = None
-        self.buttons = None
+            shell.remove_widget(self.vbox, RB.ShellUILocation.RIGHT_SIDEBAR)
+        self.visible = False
 
-        app = shell.props.application
-        app.remove_plugin_menu_item("view", "view-context-pane")
+        shell.props.window.remove_action('view-context-pane')
+        shell.props.application.remove_plugin_menu_item('view', 'view-context-pane')
 
-    def connect_signals(self):
-        self.player_cb_ids = ( self.sp.connect ('playing-changed', self.playing_changed_cb),
-            self.sp.connect ('playing-song-changed', self.playing_changed_cb))
-        self.tab_cb_ids = []
+        self.shell = self.sp = self.db = self.plugin = None
+        self.webview = self.web_context = self.buttons = self.vbox = None
+        self.tab.clear()
+        self.ds.clear()
+        self.view.clear()
 
-        # Listen for switch-tab signal from each tab
-        for key, value in self.tab.items():
-            self.tab_cb_ids.append((key, self.tab[key].connect ('switch-tab', self.change_tab)))
-
-    def disconnect_signals (self):
-        for id in self.player_cb_ids:
-            self.sp.disconnect (id)
-
-        for key, id in self.tab_cb_ids:
-            self.tab[key].disconnect (id)
-
-    def toggle_visibility (self, action, parameter, data):
+    def toggle_visibility(self, action, parameter):
         if self.visible:
-            self.shell.remove_widget (self.vbox, RB.ShellUILocation.RIGHT_SIDEBAR)
+            self.shell.remove_widget(self.vbox, RB.ShellUILocation.RIGHT_SIDEBAR)
             self.visible = False
         else:
-            self.shell.add_widget (self.vbox, RB.ShellUILocation.RIGHT_SIDEBAR, True, True)
+            self.shell.add_widget(self.vbox, RB.ShellUILocation.RIGHT_SIDEBAR, True, True)
             self.visible = True
+            self.playing_changed_idle_cb()
+        action.set_state(GLib.Variant.new_boolean(self.visible))
 
-    def change_tab (self, tab, newtab):
-        print("swapping tab from %s to %s" % (self.current, newtab))
-        if (self.current != newtab):
-            self.tab[self.current].deactivate()
-            self.tab[newtab].activate()
-            self.current = newtab
+    def change_tab(self, tab, newtab):
+        if self.current == newtab:
+            tab.button.set_active(True)
+            return
+        self.tab[self.current].deactivate()
+        self.current = newtab
+        self.show_empty()
+        tab.activate()
 
-    def init_tabs (self):
+    def init_tabs(self):
+        self.ds = {
+            'artist': at.ArtistDataSource(self.info_cache, self.ranking_cache),
+            'album': abt.AlbumDataSource(self.info_cache, self.ranking_cache),
+            'lyrics': lt.LyricsDataSource(self.db),
+            'links': lit.LinksDataSource(self.db),
+        }
+        self.view = {
+            'artist': at.ArtistView(self.shell, self.plugin, partial(self.render, 'artist'), self.ds['artist']),
+            'album': abt.AlbumView(self.shell, self.plugin, partial(self.render, 'album'), self.ds['album']),
+            'lyrics': lt.LyricsView(self.shell, self.plugin, partial(self.render, 'lyrics'), self.ds['lyrics']),
+            'links': lit.LinksView(self.shell, self.plugin, partial(self.render, 'links')),
+        }
+        classes = {'artist': at.ArtistTab, 'album': abt.AlbumTab, 'lyrics': lt.LyricsTab, 'links': lit.LinksTab}
         self.tab = {}
-        self.ds = {}
-        self.view = {}
+        self.tab_handlers = {}
+        for key, tab_class in classes.items():
+            tab = tab_class(self.shell, self.ds[key], self.view[key])
+            self.tab[key] = tab
+            self.tab_handlers[key] = tab.connect('switch-tab', self.change_tab)
+            tab.button.set_focus_on_click(False)
+            if GTK4:
+                tab.button.add_css_class('flat')
+                self.buttons.append(tab.button)
+            else:
+                tab.button.set_relief(Gtk.ReliefStyle.NONE)
+                self.buttons.pack_start(tab.button, True, True, 0)
+                tab.button.show()
 
-        self.ds['artist'] = at.ArtistDataSource (self.info_cache, self.ranking_cache)
-        self.view['artist'] = at.ArtistView (self.shell, self.plugin, self.webview, self.ds['artist'])
-        self.tab['artist']  = at.ArtistTab (self.shell, self.buttons, self.ds['artist'], self.view['artist'])
-        self.ds['album']    = abt.AlbumDataSource(self.info_cache, self.ranking_cache)
-        self.view['album']  = abt.AlbumView(self.shell, self.plugin, self.webview, self.ds['album'])
-        self.tab['album']   = abt.AlbumTab(self.shell, self.buttons, self.ds['album'], self.view['album'])
-        self.ds['lyrics']   = lt.LyricsDataSource (self.db)
-        self.view['lyrics'] = lt.LyricsView (self.shell, self.plugin, self.webview, self.ds['lyrics'])
-        self.tab['lyrics']  = lt.LyricsTab (self.shell, self.buttons, self.ds['lyrics'], self.view['lyrics'])
-        self.ds['links']   = lit.LinksDataSource (self.db)
-        self.view['links'] = lit.LinksView (self.shell, self.plugin, self.webview)
-        self.tab['links']  = lit.LinksTab (self.shell, self.buttons, self.ds['links'], self.view['links'])
+    def playing_changed_cb(self, player, value):
+        # The player can emit this signal from a streaming thread.
+        GLib.idle_add(self.playing_changed_idle_cb)
 
-    def playing_changed_cb (self, playing, user_data):
-        # this sometimes happens on a streaming thread, so we need to
-        # move it to the main thread
-        GLib.idle_add (self.playing_changed_idle_cb)
-
-    def playing_changed_idle_cb (self):
-        if self.sp is None:
+    def playing_changed_idle_cb(self):
+        if self.sp is None or not self.visible:
             return
-
-        playing_entry = self.sp.get_playing_entry ()
-        if playing_entry is None:
-            return
-
-        playing_artist = playing_entry.get_string(RB.RhythmDBPropType.ARTIST)
-
-        self.tab[self.current].reload()
-
-    def navigation_request_cb(self, view, frame, request):
-        # open HTTP URIs externally.  this isn't a web browser.
-        if request.get_uri().startswith('http'):
-            print("opening uri %s" % request.get_uri())
-            Gtk.show_uri(self.shell.props.window.get_screen(), request.get_uri(), Gdk.CURRENT_TIME)
-
-            return 1        # WEBKIT_NAVIGATION_RESPONSE_IGNORE
+        if self.sp.get_playing_entry() is None:
+            self.show_empty()
         else:
-            return 0        # WEBKIT_NAVIGATION_RESPONSE_ACCEPT
+            self.tab[self.current].reload()
 
-    def style_set_cb(self, widget, prev_style):
-        self.apply_font_settings()
+    def show_empty(self):
+        self.webview.load_html('<p>' + escape(_('Nothing playing')) + '</p>', None)
 
-    def apply_font_settings(self):
-        # FIXME apply font style
-        # style = self.webview.style
-        return
+    def render(self, tab, html, base_uri):
+        if self.visible and self.current == tab and self.sp.get_playing_entry() is not None:
+            self.webview.load_html(html, base_uri)
 
-        font_size = style.font_desc.get_size()
-        if style.font_desc.get_size_is_absolute() is False:
-            font_size /= Pango.SCALE
-        self.websettings.props.default_font_size = font_size
-        self.websettings.props.default_font_family = style.font_desc.get_family()
-        print("web view font settings: %s, %d" % (style.font_desc.get_family(), font_size))
+    def decide_policy_cb(self, view, decision, decision_type):
+        if decision_type not in (WebKit.PolicyDecisionType.NAVIGATION_ACTION,
+                                 WebKit.PolicyDecisionType.NEW_WINDOW_ACTION):
+            return False
+        action = decision.get_navigation_action()
+        uri = action.get_request().get_uri()
+        scheme = GLib.uri_parse_scheme(uri)
+        if action.get_navigation_type() == WebKit.NavigationType.LINK_CLICKED:
+            if scheme in ('http', 'https'):
+                window = self.shell.props.window
+                parent = window if GTK4 else window.get_screen()
+                Gtk.show_uri(parent, uri, Gdk.CURRENT_TIME)
+        elif scheme in ('about', 'file'):
+            return False
+        decision.ignore()
+        return True
 
     def init_gui(self):
-        self.vbox = Gtk.VBox()
-
-        #---- set up webkit pane -----#
-        self.webview = WebKit.WebView()
-        self.webview.connect("navigation-requested", self.navigation_request_cb)
-        scroll = Gtk.ScrolledWindow()
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroll.set_shadow_type(Gtk.ShadowType.NONE)
-        scroll.add (self.webview)
-
-        # set up webkit settings to match gtk font settings
-        self.websettings = WebKit.WebSettings()
-        self.webview.set_settings(self.websettings)
-        self.apply_font_settings()
-        self.webview.connect("style-set", self.style_set_cb)
-
-        #---- pack everything into side pane ----#
-        self.buttons = Gtk.HBox(spacing=3)
+        self.vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3, homogeneous=True)
         self.buttons.set_margin_start(6)
         self.buttons.set_margin_end(6)
-        self.vbox.pack_start (self.buttons, False, True, 6)
-        self.vbox.pack_start (scroll, True, True, 0)
+        self.buttons.set_margin_top(6)
+        self.buttons.set_margin_bottom(6)
 
-        self.vbox.show_all()
+        self.web_context = WebKit.WebContext.new()
+        self.web_context.add_path_to_sandbox(self.plugin.plugin_info.get_data_dir(), True)
+        self.webview = WebKit.WebView(web_context=self.web_context)
+        self.webview.get_settings().set_enable_javascript(False)
+        self.policy_handler = self.webview.connect('decide-policy', self.decide_policy_cb)
+
+        if GTK4:
+            self.webview.set_vexpand(True)
+            self.vbox.append(self.buttons)
+            self.vbox.append(self.webview)
+        else:
+            self.vbox.pack_start(self.buttons, False, False, 0)
+            self.vbox.pack_start(self.webview, True, True, 0)
+            self.vbox.show_all()
         self.vbox.set_size_request(200, -1)
-        self.shell.add_widget (self.vbox, RB.ShellUILocation.RIGHT_SIDEBAR, True, True)
+        self.shell.add_widget(self.vbox, RB.ShellUILocation.RIGHT_SIDEBAR, True, True)

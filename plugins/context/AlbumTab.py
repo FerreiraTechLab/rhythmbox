@@ -34,7 +34,6 @@ import LastFM
 import rb
 from gi.repository import RB
 from gi.repository import GObject, Gtk
-from gi.repository import WebKit
 
 import gettext
 gettext.install('rhythmbox', RB.locale_dir())
@@ -46,12 +45,11 @@ class AlbumTab (GObject.GObject):
                                 (GObject.TYPE_STRING,))
     }
     
-    def __init__ (self, shell, buttons, ds, view):
+    def __init__ (self, shell, ds, view):
         GObject.GObject.__init__ (self)
         self.shell      = shell
         self.sp         = shell.props.shell_player
         self.db         = shell.props.db
-        self.buttons    = buttons
 
         self.button     = Gtk.ToggleButton (label=_("Albums"))
         self.ds         = ds
@@ -59,12 +57,8 @@ class AlbumTab (GObject.GObject):
         self.artist     = None
         self.active     = False
 
-        self.button.show()
-        self.button.set_relief (Gtk.ReliefStyle.NONE)
-        self.button.set_focus_on_click(False)
         self.button.connect ('clicked', 
             lambda button: self.emit ('switch-tab', 'album'))
-        buttons.pack_start (self.button, True, True, 0)
 
     def activate (self):
         self.button.set_active(True)
@@ -92,9 +86,9 @@ class AlbumTab (GObject.GObject):
 
 class AlbumView (GObject.GObject):
 
-    def __init__ (self, shell, plugin, webview, ds):
+    def __init__ (self, shell, plugin, render, ds):
         GObject.GObject.__init__ (self)
-        self.webview = webview
+        self.render   = render
         self.ds      = ds
         self.shell   = shell
         self.plugin  = plugin
@@ -107,7 +101,7 @@ class AlbumView (GObject.GObject):
         self.connect_signals ()
 
     def load_view (self):
-        self.webview.load_string(self.file, 'text/html', 'utf-8', self.basepath)
+        self.render(self.file, self.basepath + '/')
 
     def connect_signals (self):
         self.ds.connect('albums-ready', self.album_list_ready)
@@ -119,7 +113,7 @@ class AlbumView (GObject.GObject):
             info     = _("Loading top albums for %s") % current_artist,
             song     = "",
             basepath = self.basepath)
-        self.webview.load_string (self.loading_file, 'text/html', 'utf-8', self.basepath)
+        self.render(self.loading_file, self.basepath + '/')
 
     def load_tmpl (self):
         self.path = rb.find_plugin_file (self.plugin, 'tmpl/album-tmpl.html')

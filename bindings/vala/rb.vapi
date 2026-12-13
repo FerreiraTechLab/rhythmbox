@@ -110,7 +110,7 @@ namespace RB {
 	}
 
 	[NoCompact, CCode (cheader_filename = "rb-shell-player.h")]
-	public class ShellPlayer : Gtk.HBox {
+	public class ShellPlayer : GLib.Object {
 
 		[CCode (cname = "rb_shell_player_pause")]
 		public bool pause(ref GLib.Error? err);

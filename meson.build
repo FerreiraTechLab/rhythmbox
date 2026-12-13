@@ -228,9 +228,31 @@ if enable_python
     'rbzeitgeist',
     'replaygain',
     'webremote',
-
-    # 'context'
   ]
+endif
+
+if get_option('context').allowed()
+  if not enable_python
+    if get_option('context').enabled()
+      error('The context pane requires Python plugin support')
+    endif
+  else
+    webkit_namespace = get_option('gtk4') ? 'WebKit' : 'WebKit2'
+    webkit_api = get_option('gtk4') ? '6.0' : '4.1'
+    context_modules = run_command(python_install, '-c', '''
+import importlib
+import gi
+import mako.template
+import sys
+gi.require_version(sys.argv[1], sys.argv[2])
+importlib.import_module('gi.repository.' + sys.argv[1])
+''', webkit_namespace, webkit_api, check: false)
+    if context_modules.returncode() == 0
+      plugins += 'context'
+    elif get_option('context').enabled()
+      error('The context pane requires Mako and @0@ @1@ introspection bindings'.format(webkit_namespace, webkit_api))
+    endif
+  endif
 endif
 
 libgpod = dependency('libgpod-1.0', version: '>= 0.7.92', required: get_option('ipod'))
@@ -261,9 +283,17 @@ if lirc.found()
   plugins += 'lirc'
 endif
 
-brasero_media = dependency('libbrasero-media3', version: '>= 2.31.5', required: get_option('brasero'))
-if brasero_media.found()
-  plugins += 'brasero-disc-recorder'
+if get_option('gtk4')
+  if get_option('brasero').allowed() and gudev.found()
+    plugins += 'brasero-disc-recorder'
+  elif get_option('brasero').enabled()
+    error('The GTK 4 CD recorder requires GUdev')
+  endif
+else
+  brasero_media = dependency('libbrasero-media3', version: '>= 2.31.5', required: get_option('brasero'))
+  if brasero_media.found()
+    plugins += 'brasero-disc-recorder'
+  endif
 endif
 
 if get_option('fm_radio').allowed()

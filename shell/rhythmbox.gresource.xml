@@ -9,6 +9,7 @@
 		<file>icons/hicolor/scalable/apps/org.gnome.Rhythmbox3-symbolic.svg</file>
 
 		<file>ui/style.css</file>
+		<file>ui/style-gtk4.css</file>
 
 		<file preprocess="xml-stripblanks">ui/app-menu.ui</file>
 		<file preprocess="xml-stripblanks">ui/browser-popup.ui</file>

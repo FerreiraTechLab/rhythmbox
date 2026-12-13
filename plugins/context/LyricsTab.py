@@ -44,23 +44,18 @@ class LyricsTab (GObject.GObject):
                                 (GObject.TYPE_STRING,))
     }
 
-    def __init__ (self, shell, toolbar, ds, view):
+    def __init__ (self, shell, ds, view):
         GObject.GObject.__init__ (self)
         self.shell      = shell
         self.sp         = shell.props.shell_player
         self.db         = shell.props.db
-        self.toolbar    = toolbar
 
         self.button     = Gtk.ToggleButton (label=_("Lyrics"))
         self.datasource = ds
         self.view       = view
         
-        self.button.show()
-        self.button.set_relief (Gtk.ReliefStyle.NONE)
-        self.button.set_focus_on_click(False)
         self.button.connect ('clicked', 
             lambda button: self.emit('switch-tab', 'lyrics'))
-        toolbar.pack_start (self.button, True, True, 0)
 
     def activate (self):
         print("activating Lyrics Tab")
@@ -75,14 +70,17 @@ class LyricsTab (GObject.GObject):
         entry = self.sp.get_playing_entry ()
         if entry is None:
             return
-        self.datasource.fetch_lyrics (entry)
-        self.view.loading (self.datasource.get_artist(), self.datasource.get_title())
+
+        artist = entry.get_string(RB.RhythmDBPropType.ARTIST)
+        title = entry.get_string(RB.RhythmDBPropType.TITLE)
+        self.view.loading(artist, title)
+        self.datasource.fetch_lyrics(entry)
 
 class LyricsView (GObject.GObject):
 
-    def __init__ (self, shell, plugin, webview, ds):
+    def __init__ (self, shell, plugin, render, ds):
         GObject.GObject.__init__ (self)
-        self.webview = webview
+        self.render   = render
         self.ds      = ds
         self.shell   = shell
         self.plugin  = plugin
@@ -97,7 +95,7 @@ class LyricsView (GObject.GObject):
         self.ds.connect ('lyrics-ready', self.lyrics_ready)
 
     def load_view (self):
-        self.webview.load_string (self.file, 'text/html', 'utf-8', self.basepath)
+        self.render(self.file, self.basepath + '/')
 
     def loading (self, current_artist, song):
         self.loading_file = self.loading_template.render (
@@ -105,7 +103,7 @@ class LyricsView (GObject.GObject):
             info     = _("Loading lyrics for %s by %s") % (song, current_artist),
             song     = song,
             basepath = self.basepath)
-        self.webview.load_string (self.loading_file, 'text/html', 'utf-8', self.basepath)
+        self.render(self.loading_file, self.basepath + '/')
         print("loading screen loaded")
 
     def load_tmpl (self):
@@ -141,7 +139,11 @@ class LyricsDataSource (GObject.GObject):
     def __init__ (self, db):
         GObject.GObject.__init__ (self)
         self.db = db
-        self.db.connect ('entry-extra-metadata-notify::rb:lyrics', self.lyrics_notify)
+        self.entry = None
+        self.metadata_handler = self.db.connect('entry-extra-metadata-notify::rb:lyrics', self.lyrics_notify)
+
+    def disconnect_metadata(self):
+        self.db.disconnect(self.metadata_handler)
 
     def lyrics_notify (self, db, entry, field, metadata):
         if rb.entry_equal(entry, self.entry):
