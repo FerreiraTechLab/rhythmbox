@@ -158,7 +158,9 @@ rb_station_properties_dialog_constructed (GObject *object)
 	RBStationPropertiesDialog *dialog;
 	GtkWidget *content_area;
 	GtkBuilder *builder;
+#if GTK_MAJOR_VERSION < 4
 	AtkObject *lobj, *robj;
+#endif
 
 	RB_CHAIN_GOBJECT_METHOD (rb_station_properties_dialog_parent_class, constructed, object);
 	dialog = RB_STATION_PROPERTIES_DIALOG (object);
@@ -170,13 +172,18 @@ rb_station_properties_dialog_constructed (GObject *object)
 
 	content_area = gtk_dialog_get_content_area (GTK_DIALOG (dialog));
 
-	gtk_container_set_border_width (GTK_CONTAINER (dialog), 5);
 	gtk_box_set_spacing (GTK_BOX (content_area), 2);
 
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load_plugin_file (dialog->priv->plugin, "station-properties-gtk4.ui", dialog);
+	gtk_box_append (GTK_BOX (content_area), GTK_WIDGET (gtk_builder_get_object (builder, "stationproperties")));
+#else
+	gtk_container_set_border_width (GTK_CONTAINER (dialog), 5);
 	builder = rb_builder_load_plugin_file (dialog->priv->plugin, "station-properties.ui", dialog);
 
 	gtk_container_add (GTK_CONTAINER (content_area),
 			   GTK_WIDGET (gtk_builder_get_object (builder, "stationproperties")));
+#endif
 
 	dialog->priv->close_button = gtk_dialog_add_button (GTK_DIALOG (dialog),
 							    _("_Close"),
@@ -212,6 +219,12 @@ rb_station_properties_dialog_constructed (GObject *object)
 				 "rated",
 				 G_CALLBACK (rb_station_properties_dialog_rated_cb),
 				 G_OBJECT (dialog), 0);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (gtk_builder_get_object (builder, "ratingVBox")), dialog->priv->rating);
+	gtk_accessible_update_relation (GTK_ACCESSIBLE (dialog->priv->rating),
+					GTK_ACCESSIBLE_RELATION_LABELLED_BY,
+					GTK_ACCESSIBLE (gtk_builder_get_object (builder, "ratingLabel")), NULL, -1);
+#else
 	gtk_container_add (GTK_CONTAINER (gtk_builder_get_object (builder, "ratingVBox")),
 			   dialog->priv->rating);
 
@@ -221,6 +234,7 @@ rb_station_properties_dialog_constructed (GObject *object)
 
 	atk_object_add_relationship (lobj, ATK_RELATION_LABEL_FOR, robj);
 	atk_object_add_relationship (robj, ATK_RELATION_LABELLED_BY, lobj);
+#endif
 
 	g_object_unref (builder);
 }
@@ -236,9 +250,7 @@ rb_station_properties_dialog_dispose (GObject *object)
 	dialog = RB_STATION_PROPERTIES_DIALOG (object);
 	g_return_if_fail (dialog->priv != NULL);
 
-	if (dialog->priv->db != NULL) {
-		g_object_unref (dialog->priv->db);
-	}
+	g_clear_object (&dialog->priv->db);
 
 	G_OBJECT_CLASS (rb_station_properties_dialog_parent_class)->dispose (object);
 }
@@ -320,7 +332,11 @@ rb_station_properties_dialog_new (GObject *plugin, RBEntryView *entry_view)
 			       NULL);
 
 	if (!rb_station_properties_dialog_get_current_entry (dialog)) {
+#if GTK_MAJOR_VERSION >= 4
+		gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 		g_object_unref (G_OBJECT (dialog));
+#endif
 		return NULL;
 	}
 
@@ -337,7 +353,11 @@ rb_station_properties_dialog_response_cb (GtkDialog *gtkdialog,
 	if (dialog->priv->current_entry)
 		rb_station_properties_dialog_sync_entries (dialog);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 }
 
 static gboolean
@@ -406,7 +426,7 @@ rb_station_properties_dialog_update_title_entry (RBStationPropertiesDialog *dial
 	const char *title;
 
 	title = rhythmdb_entry_get_string (dialog->priv->current_entry, RHYTHMDB_PROP_TITLE);
-	gtk_entry_set_text (GTK_ENTRY (dialog->priv->title),title);
+	gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (dialog->priv->title)), title, -1);
 }
 
 static void
@@ -415,7 +435,7 @@ rb_station_properties_dialog_update_genre (RBStationPropertiesDialog *dialog)
 	const char *genre;
 
 	genre = rhythmdb_entry_get_string (dialog->priv->current_entry, RHYTHMDB_PROP_GENRE);
-	gtk_entry_set_text (GTK_ENTRY (dialog->priv->genre), genre);
+	gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (dialog->priv->genre)), genre, -1);
 }
 
 static void
@@ -426,7 +446,7 @@ rb_station_properties_dialog_update_location (RBStationPropertiesDialog *dialog)
 
 	location = rhythmdb_entry_get_string (dialog->priv->current_entry, RHYTHMDB_PROP_LOCATION);
 	unescaped = g_uri_unescape_string (location, NULL);
-	gtk_entry_set_text (GTK_ENTRY (dialog->priv->location), unescaped);
+	gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (dialog->priv->location)), unescaped, -1);
 	g_free (unescaped);
 }
 
@@ -540,9 +560,9 @@ rb_station_properties_dialog_sync_entries (RBStationPropertiesDialog *dialog)
 	gboolean changed = FALSE;
 	RhythmDBEntry *entry = dialog->priv->current_entry;
 
-	title = gtk_entry_get_text (GTK_ENTRY (dialog->priv->title));
-	genre = gtk_entry_get_text (GTK_ENTRY (dialog->priv->genre));
-	location = gtk_entry_get_text (GTK_ENTRY (dialog->priv->location));
+	title = gtk_entry_buffer_get_text (gtk_entry_get_buffer (GTK_ENTRY (dialog->priv->title)));
+	genre = gtk_entry_buffer_get_text (gtk_entry_get_buffer (GTK_ENTRY (dialog->priv->genre)));
+	location = gtk_entry_buffer_get_text (gtk_entry_get_buffer (GTK_ENTRY (dialog->priv->location)));
 
 	string = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_TITLE);
 	if (strcmp (title, string)) {

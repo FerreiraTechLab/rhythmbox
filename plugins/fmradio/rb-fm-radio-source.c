@@ -85,6 +85,9 @@ struct _RBFMRadioSourcePrivate {
 	RBRadioTuner *tuner;
 
 	GMenuModel *popup;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *popover;
+#endif
 };
 
 G_DEFINE_DYNAMIC_TYPE (RBFMRadioSource, rb_fm_radio_source, RB_TYPE_SOURCE);
@@ -174,12 +177,11 @@ rb_fm_radio_source_constructed (GObject *object)
 		      "accel-group", &accel_group,
 #endif
 		      NULL);
-	g_object_unref (shell);
-
 	_rb_add_display_page_actions (G_ACTION_MAP (g_application_get_default ()),
 				      G_OBJECT (shell),
 				      actions,
 				      G_N_ELEMENTS (actions));
+	g_object_unref (shell);
 
 #if GTK_MAJOR_VERSION >= 4
 	toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (self));
@@ -213,8 +215,15 @@ rb_fm_radio_source_constructed (GObject *object)
 	grid = gtk_grid_new ();
 	gtk_grid_attach (GTK_GRID (grid), GTK_WIDGET (toolbar), 0, 0, 1, 1);
 	gtk_grid_attach (GTK_GRID (grid), GTK_WIDGET (self->priv->stations), 0, 1, 1, 1);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (grid, TRUE);
+	gtk_widget_set_hexpand (GTK_WIDGET (self->priv->stations), TRUE);
+	gtk_widget_set_vexpand (GTK_WIDGET (self->priv->stations), TRUE);
+	gtk_box_append (GTK_BOX (self), grid);
+#else
 	gtk_container_add (GTK_CONTAINER (self), grid);
 	gtk_widget_show_all (GTK_WIDGET (self));
+#endif
 
 	rb_fm_radio_source_do_query (self);
 
@@ -252,6 +261,7 @@ rb_fm_radio_source_new (GObject *plugin, RBShell *shell, RBRadioTuner *tuner)
 	self = g_object_new (RB_TYPE_FM_RADIO_SOURCE,
 			     "name", _("FM Radio"),
 			     "shell", shell,
+			     "plugin", plugin,
 			     "entry-type", entry_type,
 			     "toolbar-menu", toolbar,
 			     NULL);
@@ -268,6 +278,11 @@ rb_fm_radio_source_dispose (GObject *object)
 {
 	RBFMRadioSource *self = (RBFMRadioSource *)object;
 
+#if GTK_MAJOR_VERSION >= 4
+	g_clear_pointer (&self->priv->popover, gtk_widget_unparent);
+#endif
+	g_clear_object (&self->priv->popup);
+	g_clear_object (&self->priv->player);
 	if (self->priv->playing_entry) {
 		rhythmdb_entry_unref (self->priv->playing_entry);
 		self->priv->playing_entry = NULL;
@@ -318,7 +333,9 @@ rb_fm_radio_source_songs_view_show_popup (RBEntryView *view,
 					  gboolean over_entry,
 					  RBFMRadioSource *source)
 {
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *menu;
+#endif
 
 	if (over_entry == FALSE)
 		return;
@@ -335,6 +352,9 @@ rb_fm_radio_source_songs_view_show_popup (RBEntryView *view,
 		g_object_unref (builder);
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	rb_widget_popup_menu (&source->priv->popover, source->priv->popup, GTK_WIDGET (view));
+#else
 	menu = gtk_menu_new_from_model (source->priv->popup);
 	gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (source), NULL);
 	gtk_menu_popup (GTK_MENU (menu),
@@ -344,6 +364,7 @@ rb_fm_radio_source_songs_view_show_popup (RBEntryView *view,
 			NULL,
 			3,
 			gtk_get_current_event_time ());
+#endif
 }
 
 void

@@ -68,8 +68,6 @@ static void impl_get_property  (GObject *object,
 				GParamSpec *pspec);
 
 static void rb_dacp_pairing_page_connecting (RBDACPPairingPage *page, gboolean connecting);
-static gboolean entry_insert_text_cb (GtkWidget *entry, gchar *text, gint len, gint *position, RBDACPPairingPage *page);
-static gboolean entry_backspace_cb (GtkWidget *entry, RBDACPPairingPage *page);
 static void remote_paired_cb (DmapControlShare *share, gchar *service_name, gboolean connected, RBDACPPairingPage *page);
 
 static void dacp_remote_added (DmapControlShare *share, gchar *service_name, gchar *display_name, RBDaapPlugin *plugin);
@@ -103,12 +101,76 @@ enum {
 
 G_DEFINE_DYNAMIC_TYPE (RBDACPPairingPage, rb_dacp_pairing_page, RB_TYPE_DISPLAY_PAGE)
 
+static const char *
+get_passcode_digit (GtkWidget *entry)
+{
+	return gtk_entry_buffer_get_text (gtk_entry_get_buffer (GTK_ENTRY (entry)));
+}
+
+static void
+clear_passcode_digit (GtkWidget *entry)
+{
+	gtk_entry_buffer_delete_text (gtk_entry_get_buffer (GTK_ENTRY (entry)), 0, -1);
+}
+
+#if GTK_MAJOR_VERSION >= 4
+static void
+passcode_insert_text_cb (GtkEditable *entry, const char *text, int length, int *position, gpointer data)
+{
+	if (length < 0)
+		length = strlen (text);
+	if (length != 1 || !g_ascii_isdigit (text[0]))
+		g_signal_stop_emission_by_name (entry, "insert-text");
+}
+
+static void
+passcode_digit_changed_cb (GtkEditable *entry, RBDACPPairingPage *page)
+{
+	char passcode[5] = { 0 };
+	guint i;
+
+	if (gtk_editable_get_text (entry)[0] == '\0' || page->priv->done_pairing ||
+	    !gtk_widget_get_sensitive (GTK_WIDGET (entry)))
+		return;
+
+	for (i = 0; i < G_N_ELEMENTS (page->priv->entries); i++) {
+		passcode[i] = get_passcode_digit (page->priv->entries[i])[0];
+		if (passcode[i] == '\0') {
+			gtk_widget_grab_focus (page->priv->entries[i]);
+			return;
+		}
+	}
+
+	rb_dacp_pairing_page_connecting (page, TRUE);
+	dmap_control_share_pair (page->priv->dacp_share, page->priv->service_name, passcode);
+}
+
+static gboolean
+passcode_key_pressed_cb (GtkEventControllerKey *controller, guint keyval,
+			 guint keycode, GdkModifierType state, RBDACPPairingPage *page)
+{
+	GtkWidget *entry = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (controller));
+	guint i;
+
+	if (keyval != GDK_KEY_BackSpace)
+		return FALSE;
+
+	for (i = 1; i < G_N_ELEMENTS (page->priv->entries); i++) {
+		if (entry == page->priv->entries[i]) {
+			clear_passcode_digit (entry);
+			gtk_widget_grab_focus (page->priv->entries[i - 1]);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+#else
 static gboolean
 entry_insert_text_cb (GtkWidget *entry, gchar *text, gint len, gint *position, RBDACPPairingPage *page)
 {
 	gchar new_char = text[*position];
 	gint entry_pos = 0;
-	gchar passcode[4];
+	gchar passcode[5] = { 0 };
 	gint i;
 
 	/* Find out which entry the user just entered text */
@@ -129,7 +191,7 @@ entry_insert_text_cb (GtkWidget *entry, gchar *text, gint len, gint *position, R
 	} else if (entry_pos == 3) {
 		/* The user entered all 4 characters of the passcode, so let's pair */
 		for (i = 0; i < 3; i++) {
-			const gchar *text = gtk_entry_get_text (GTK_ENTRY (page->priv->entries[i]));
+			const gchar *text = get_passcode_digit (page->priv->entries[i]);
 			passcode[i] = text[0];
 		}
 		/* The last character is still not in the entry */
@@ -157,13 +219,14 @@ entry_backspace_cb (GtkWidget *entry, RBDACPPairingPage *page)
 	}
 
 	if (entry_pos > 0) {
-		gtk_entry_set_text (GTK_ENTRY (page->priv->entries[entry_pos]), "");
+		clear_passcode_digit (page->priv->entries[entry_pos]);
 		/* Focus the previous entry */
 		gtk_widget_grab_focus (page->priv->entries[entry_pos - 1]);
 	}
 
 	return FALSE;
 }
+#endif
 
 static gboolean
 close_pairing_clicked_cb (GtkButton *button, RBDACPPairingPage *page)
@@ -234,16 +297,28 @@ impl_constructed (GObject *object)
 	RBDACPPairingPage *page = RB_DACP_PAIRING_PAGE (object);
 	GtkWidget *passcode_widget;
 	GtkWidget *close_pairing_button;
+#if GTK_MAJOR_VERSION >= 4
+	g_autoptr(PangoAttrList) attributes = pango_attr_list_new ();
+#else
 	PangoFontDescription *font;
+#endif
 	GObject *plugin;
 	gint i;
 
 	g_object_get (page, "plugin", &plugin, NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	page->priv->builder = rb_builder_load_plugin_file (plugin, "daap-pairing-gtk4.ui", NULL);
+#else
 	page->priv->builder = rb_builder_load_plugin_file (G_OBJECT (plugin), "daap-prefs.ui", NULL);
+#endif
 
 	passcode_widget = GTK_WIDGET (gtk_builder_get_object (page->priv->builder, "passcode_widget"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (page), passcode_widget);
+#else
 	gtk_container_add (GTK_CONTAINER (page), passcode_widget);
+#endif
 
 	close_pairing_button = GTK_WIDGET (gtk_builder_get_object (page->priv->builder, "close_pairing_button"));
 	g_signal_connect_object (close_pairing_button, "clicked", G_CALLBACK (close_pairing_clicked_cb), page, 0);
@@ -252,13 +327,27 @@ impl_constructed (GObject *object)
 	page->priv->pairing_widget = GTK_WIDGET (gtk_builder_get_object (page->priv->builder, "pairing_widget"));
 	page->priv->pairing_status_widget = GTK_WIDGET (gtk_builder_get_object (page->priv->builder, "pairing_status_widget"));
 
+#if GTK_MAJOR_VERSION >= 4
+	pango_attr_list_insert (attributes, pango_attr_size_new (28 * PANGO_SCALE));
+#else
 	font = pango_font_description_from_string ("normal 28");
+#endif
 
 	for (i = 0; i < 4; i++) {
 		gchar *entry_name;
 
 		entry_name = g_strdup_printf ("passcode_entry%d", i + 1);
 		page->priv->entries[i] = GTK_WIDGET (gtk_builder_get_object (page->priv->builder, entry_name));
+#if GTK_MAJOR_VERSION >= 4
+		GtkEventController *keys = gtk_event_controller_key_new ();
+
+		gtk_entry_set_attributes (GTK_ENTRY (page->priv->entries[i]), attributes);
+		g_signal_connect (page->priv->entries[i], "insert-text", G_CALLBACK (passcode_insert_text_cb), NULL);
+		g_signal_connect_object (page->priv->entries[i], "changed", G_CALLBACK (passcode_digit_changed_cb), page, 0);
+		gtk_event_controller_set_propagation_phase (keys, GTK_PHASE_CAPTURE);
+		g_signal_connect_object (keys, "key-pressed", G_CALLBACK (passcode_key_pressed_cb), page, 0);
+		gtk_widget_add_controller (page->priv->entries[i], keys);
+#else
 		gtk_widget_override_font (page->priv->entries[i], font);
 		g_signal_connect_object (page->priv->entries[i],
 		                         "insert-text",
@@ -270,10 +359,13 @@ impl_constructed (GObject *object)
 		                         G_CALLBACK (entry_backspace_cb),
 		                         page,
 		                         0);
+#endif
 		g_free (entry_name);
 	}
 
+#if GTK_MAJOR_VERSION < 4
 	pango_font_description_free (font);
+#endif
 
 	gtk_widget_show (passcode_widget);
 
@@ -348,7 +440,7 @@ rb_dacp_pairing_page_reset_passcode (RBDACPPairingPage *page)
 	gint i;
 
 	for (i = 0; i < 4; i++) {
-		gtk_entry_set_text (GTK_ENTRY (page->priv->entries[i]), "");
+		clear_passcode_digit (page->priv->entries[i]);
 	}
 	gtk_widget_grab_focus (page->priv->entries [0]);
 }

@@ -69,12 +69,8 @@ static guint impl_want_uri (RBSource *source, const char *uri);
 static gboolean impl_uri_is_source (RBSource *source, const char *uri);
 static RBEntryView *impl_get_entry_view (RBSource *source);
 
-static gboolean update_artist_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source);
-static gboolean update_artist_sort_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source);
-static gboolean update_album_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source);
-static gboolean update_genre_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source);
-static gboolean update_year_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source);
-static gboolean update_disc_number_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source);
+
+static void connect_album_entry (RBAudioCdSource *source, GtkWidget *entry, RhythmDBPropType property);
 
 static void rb_audiocd_source_load_disc_info (RBAudioCdSource *source);
 static gboolean rb_audiocd_source_load_metadata (RBAudioCdSource *source);
@@ -251,6 +247,7 @@ rb_audiocd_source_dispose (GObject *object)
 	G_OBJECT_CLASS (rb_audiocd_source_parent_class)->dispose (object);
 }
 
+#if GTK_MAJOR_VERSION < 4
 static inline void
 force_no_spacing (GtkWidget *widget)
 {
@@ -270,6 +267,7 @@ force_no_spacing (GtkWidget *widget)
 					GTK_STYLE_PROVIDER (provider),
 					GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 }
+#endif
 
 static void
 sort_order_changed_cb (GObject *object, GParamSpec *pspec, RBAudioCdSource *source)
@@ -379,8 +377,10 @@ rb_audiocd_source_constructed (GObject *object)
 	gtk_tree_view_column_set_clickable (extract, TRUE);
 	widget = gtk_check_button_new ();
 	g_object_set (widget, "active", TRUE, NULL);
+#if GTK_MAJOR_VERSION < 4
 	force_no_spacing (widget);
 	gtk_widget_show_all (widget);
+#endif
 	g_signal_connect_object (extract, "clicked", G_CALLBACK (extract_column_clicked_cb), source, 0);
 	gtk_tree_view_column_set_widget (extract, widget);
 
@@ -397,7 +397,11 @@ rb_audiocd_source_constructed (GObject *object)
 
 	/* set up the album info widgets */
 	g_object_get (source, "plugin", &plugin, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load_plugin_file (plugin, "album-info-gtk4.ui", NULL);
+#else
 	builder = rb_builder_load_plugin_file (G_OBJECT (plugin), "album-info.ui", NULL);
+#endif
 	g_object_unref (plugin);
 
 	source->priv->infogrid = GTK_WIDGET (gtk_builder_get_object (builder, "album_info"));
@@ -410,12 +414,12 @@ rb_audiocd_source_constructed (GObject *object)
 	source->priv->genre_entry = GTK_WIDGET (gtk_builder_get_object (builder, "genre_entry"));
 	source->priv->disc_number_entry = GTK_WIDGET (gtk_builder_get_object (builder, "disc_number_entry"));
 
-	g_signal_connect_object (source->priv->artist_entry, "focus-out-event", G_CALLBACK (update_artist_cb), source, 0);
-	g_signal_connect_object (source->priv->artist_sort_entry, "focus-out-event", G_CALLBACK (update_artist_sort_cb), source, 0);
-	g_signal_connect_object (source->priv->album_entry, "focus-out-event", G_CALLBACK (update_album_cb), source, 0);
-	g_signal_connect_object (source->priv->genre_entry, "focus-out-event", G_CALLBACK (update_genre_cb), source, 0);
-	g_signal_connect_object (source->priv->year_entry, "focus-out-event", G_CALLBACK (update_year_cb), source, 0);
-	g_signal_connect_object (source->priv->disc_number_entry, "focus-out-event", G_CALLBACK (update_disc_number_cb), source, 0);
+	connect_album_entry (source, source->priv->artist_entry, RHYTHMDB_PROP_ALBUM_ARTIST);
+	connect_album_entry (source, source->priv->artist_sort_entry, RHYTHMDB_PROP_ALBUM_ARTIST_SORTNAME);
+	connect_album_entry (source, source->priv->album_entry, RHYTHMDB_PROP_ALBUM);
+	connect_album_entry (source, source->priv->genre_entry, RHYTHMDB_PROP_GENRE);
+	connect_album_entry (source, source->priv->year_entry, RHYTHMDB_PROP_DATE);
+	connect_album_entry (source, source->priv->disc_number_entry, RHYTHMDB_PROP_DISC_NUMBER);
 
 	grid = gtk_grid_new ();
 	gtk_grid_set_row_spacing (GTK_GRID (grid), 6);
@@ -427,8 +431,15 @@ rb_audiocd_source_constructed (GObject *object)
 
 	rb_source_bind_settings (RB_SOURCE (source), GTK_WIDGET (source->priv->entry_view), NULL, NULL, FALSE);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_hexpand (GTK_WIDGET (source->priv->entry_view), TRUE);
+	gtk_widget_set_vexpand (GTK_WIDGET (source->priv->entry_view), TRUE);
+	gtk_widget_set_vexpand (grid, TRUE);
+	gtk_box_append (GTK_BOX (source), grid);
+#else
 	gtk_widget_show_all (grid);
 	gtk_container_add (GTK_CONTAINER (source), grid);
+#endif
 
 	source->priv->cancel_disc_info = g_cancellable_new ();
 	rb_audiocd_source_load_disc_info (source);
@@ -553,7 +564,11 @@ clear_info_bar (RBAudioCdSource *source)
 {
 	if (source->priv->info_bar != NULL) {
 		gtk_widget_hide (source->priv->info_bar);
+#if GTK_MAJOR_VERSION >= 4
+		gtk_grid_remove (GTK_GRID (source->priv->infogrid), source->priv->info_bar);
+#else
 		gtk_container_remove (GTK_CONTAINER (source->priv->infogrid), source->priv->info_bar);
+#endif
 		source->priv->info_bar = NULL;
 	}
 }
@@ -563,7 +578,9 @@ show_info_bar (RBAudioCdSource *source, GtkWidget *info_bar)
 {
 	clear_info_bar (source);
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (info_bar);
+#endif
 	gtk_grid_attach (GTK_GRID (source->priv->infogrid), info_bar, 0, 0, 2, 1);
 	source->priv->info_bar = info_bar;
 }
@@ -572,8 +589,6 @@ show_info_bar (RBAudioCdSource *source, GtkWidget *info_bar)
 static void
 submit_info_bar_response_cb (GtkInfoBar *info_bar, gint response_id, RBAudioCdSource *source)
 {
-	GError *error = NULL;
-
 	if (response_id == GTK_RESPONSE_OK) {
 		char *submit_url;
 
@@ -581,10 +596,16 @@ submit_info_bar_response_cb (GtkInfoBar *info_bar, gint response_id, RBAudioCdSo
 			source->priv->disc_info->musicbrainz_disc_id,
 			source->priv->disc_info->musicbrainz_full_disc_id);
 
+#if GTK_MAJOR_VERSION >= 4
+		GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (source));
+		gtk_show_uri (GTK_IS_WINDOW (root) ? GTK_WINDOW (root) : NULL, submit_url, GDK_CURRENT_TIME);
+#else
+		GError *error = NULL;
 		if (!gtk_show_uri (NULL, submit_url, GDK_CURRENT_TIME, &error)) {
 			rb_debug ("Could not launch submit URL %s: %s", submit_url, error->message);
 			g_error_free (error);
 		}
+#endif
 		g_free (submit_url);
 	}
 
@@ -593,11 +614,20 @@ submit_info_bar_response_cb (GtkInfoBar *info_bar, gint response_id, RBAudioCdSo
 }
 
 static void
+infobar_add_content (GtkWidget *bar, GtkWidget *child)
+{
+#if GTK_MAJOR_VERSION >= 4
+	gtk_info_bar_add_child (GTK_INFO_BAR (bar), child);
+#else
+	gtk_container_add (GTK_CONTAINER (gtk_info_bar_get_content_area (GTK_INFO_BAR (bar))), child);
+#endif
+}
+
+static void
 show_submit_info_bar (RBAudioCdSource *source)
 {
 	GtkWidget *info_bar;
 	GtkWidget *label;
-	GtkWidget *box;
 	char *message;
 
 	rb_debug ("showing musicbrainz submit info bar");
@@ -613,8 +643,7 @@ show_submit_info_bar (RBAudioCdSource *source)
 	gtk_label_set_justify (GTK_LABEL (label), GTK_JUSTIFY_LEFT);
 	g_free (message);
 
-	box = gtk_info_bar_get_content_area (GTK_INFO_BAR (info_bar));
-	gtk_container_add (GTK_CONTAINER (box), label);
+	infobar_add_content (info_bar, label);
 
 	g_signal_connect (G_OBJECT (info_bar), "response",
 			  G_CALLBACK (submit_info_bar_response_cb), source);
@@ -635,7 +664,6 @@ show_lookup_error_info_bar (RBAudioCdSource *source, GError *error)
 {
 	GtkWidget *info_bar;
 	GtkWidget *label;
-	GtkWidget *box;
 	char *message;
 
 	rb_debug ("showing musicbrainz error info bar");
@@ -651,8 +679,7 @@ show_lookup_error_info_bar (RBAudioCdSource *source, GError *error)
 	gtk_label_set_justify (GTK_LABEL (label), GTK_JUSTIFY_LEFT);
 	g_free (message);
 
-	box = gtk_info_bar_get_content_area (GTK_INFO_BAR (info_bar));
-	gtk_container_add (GTK_CONTAINER (box), label);
+	infobar_add_content (info_bar, label);
 
 	g_signal_connect (G_OBJECT (info_bar), "response",
 			  G_CALLBACK (mb_error_info_bar_response_cb), source);
@@ -673,7 +700,6 @@ show_cd_error_info_bar (RBAudioCdSource *source, GError *error)
 {
 	GtkWidget *info_bar;
 	GtkWidget *label;
-	GtkWidget *box;
 	char *message;
 
 	rb_debug ("showing cd read error info bar");
@@ -689,8 +715,7 @@ show_cd_error_info_bar (RBAudioCdSource *source, GError *error)
 	gtk_label_set_justify (GTK_LABEL (label), GTK_JUSTIFY_LEFT);
 	g_free (message);
 
-	box = gtk_info_bar_get_content_area (GTK_INFO_BAR (info_bar));
-	gtk_container_add (GTK_CONTAINER (box), label);
+	infobar_add_content (info_bar, label);
 
 	g_signal_connect (G_OBJECT (info_bar), "response",
 			  G_CALLBACK (cd_error_info_bar_response_cb), source);
@@ -722,20 +747,20 @@ apply_musicbrainz_release (RBAudioCdSource *source, RBMusicBrainzData *release)
 	album = rb_musicbrainz_data_get_attr_value (release, RB_MUSICBRAINZ_ATTR_ALBUM);
 	if (album != NULL) {
 		rb_debug ("album title: %s", album);
-		gtk_entry_set_text (GTK_ENTRY (source->priv->album_entry), album);
+		gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (source->priv->album_entry)), album, -1);
 		g_object_set (source, "name", album, NULL);
 	}
 
 	album_artist = rb_musicbrainz_data_get_attr_value (release, RB_MUSICBRAINZ_ATTR_ALBUM_ARTIST);
 	if (album_artist != NULL) {
 		rb_debug ("album artist: %s", album_artist);
-		gtk_entry_set_text (GTK_ENTRY (source->priv->artist_entry), album_artist);
+		gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (source->priv->artist_entry)), album_artist, -1);
 	}
 
 	album_artist_sortname = rb_musicbrainz_data_get_attr_value (release, RB_MUSICBRAINZ_ATTR_ALBUM_ARTIST_SORTNAME);
 	if (album_artist_sortname != NULL) {
 		rb_debug ("album artist sortname: %s", album_artist_sortname);
-		gtk_entry_set_text (GTK_ENTRY (source->priv->artist_sort_entry), album_artist_sortname);
+		gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (source->priv->artist_sort_entry)), album_artist_sortname, -1);
 	}
 
 	value = rb_musicbrainz_data_get_attr_value (release, RB_MUSICBRAINZ_ATTR_DATE);
@@ -749,7 +774,7 @@ apply_musicbrainz_release (RBAudioCdSource *source, RBMusicBrainzData *release)
 			char *year_text;
 
 			year_text = g_strdup_printf ("%d", year);
-			gtk_entry_set_text (GTK_ENTRY (source->priv->year_entry), year_text);
+			gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (source->priv->year_entry)), year_text, -1);
 			g_free (year_text);
 
 			g_date_set_dmy (&date,
@@ -765,7 +790,7 @@ apply_musicbrainz_release (RBAudioCdSource *source, RBMusicBrainzData *release)
 	value = rb_musicbrainz_data_get_attr_value (medium, RB_MUSICBRAINZ_ATTR_DISC_NUMBER);
 	if (value != NULL) {
 		disc_num = strtol (value, NULL, 10);	/* 0 is ok if this fails */
-		gtk_entry_set_text (GTK_ENTRY (source->priv->disc_number_entry), value);
+		gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (source->priv->disc_number_entry)), value, -1);
 		rb_debug ("disc number %d", disc_num);
 	}
 
@@ -878,7 +903,6 @@ show_multiple_release_info_bar (RBAudioCdSource *source)
 {
 	GtkWidget *info_bar;
 	GtkWidget *label;
-	GtkWidget *box;
 	GtkWidget *combo;
 	GList *l;
 
@@ -888,8 +912,7 @@ show_multiple_release_info_bar (RBAudioCdSource *source)
 
 	label = gtk_label_new (_("This disc matches multiple albums. Select the correct album."));
 	gtk_label_set_justify (GTK_LABEL (label), GTK_JUSTIFY_LEFT);
-	box = gtk_info_bar_get_content_area (GTK_INFO_BAR (info_bar));
-	gtk_container_add (GTK_CONTAINER (box), label);
+	infobar_add_content (info_bar, label);
 
 	combo = gtk_combo_box_text_new ();
 	for (l = source->priv->releases; l != NULL; l = l->next) {
@@ -909,8 +932,11 @@ show_multiple_release_info_bar (RBAudioCdSource *source)
 	g_signal_connect (combo, "changed", G_CALLBACK (album_combo_changed_cb), source);
 	gtk_combo_box_set_active (GTK_COMBO_BOX (combo), 0);
 
-	box = gtk_info_bar_get_action_area (GTK_INFO_BAR (info_bar));
-	gtk_container_add (GTK_CONTAINER (box), combo);
+#if GTK_MAJOR_VERSION >= 4
+	infobar_add_content (info_bar, combo);
+#else
+	gtk_container_add (GTK_CONTAINER (gtk_info_bar_get_action_area (GTK_INFO_BAR (info_bar))), combo);
+#endif
 
 	show_info_bar (source, info_bar);
 }
@@ -1048,14 +1074,14 @@ disc_info_cb (GObject *obj, GAsyncResult *result, RBAudioCdSource **source_ptr)
 	}
 
 	if (source->priv->disc_info->album_artist != NULL) {
-		gtk_entry_set_text (GTK_ENTRY (source->priv->artist_entry), source->priv->disc_info->album_artist);
+		gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (source->priv->artist_entry)), source->priv->disc_info->album_artist, -1);
 	}
 	if (source->priv->disc_info->album != NULL) {
-		gtk_entry_set_text (GTK_ENTRY (source->priv->album_entry), source->priv->disc_info->album);
+		gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (source->priv->album_entry)), source->priv->disc_info->album, -1);
 		g_object_set (source, "name", source->priv->disc_info->album, NULL);
 	}
 	if (source->priv->disc_info->genre != NULL) {
-		gtk_entry_set_text (GTK_ENTRY (source->priv->genre_entry), source->priv->disc_info->genre);
+		gtk_entry_buffer_set_text (gtk_entry_get_buffer (GTK_ENTRY (source->priv->genre_entry)), source->priv->disc_info->genre, -1);
 	}
 
 	db = get_db_for_source (source);
@@ -1269,70 +1295,69 @@ update_tracks_string (RBAudioCdSource *source, RhythmDBPropType property, const 
 	g_value_unset (&v);
 }
 
-static gboolean
-update_artist_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source)
+static void
+album_entry_updated (GtkWidget *entry, RBAudioCdSource *source)
 {
-	update_tracks_string (source, RHYTHMDB_PROP_ALBUM_ARTIST, gtk_entry_get_text (GTK_ENTRY (widget)));
-	return FALSE;
-}
+	RhythmDBPropType property = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (entry), "rb-album-entry-property"));
+	const char *text = gtk_entry_buffer_get_text (gtk_entry_get_buffer (GTK_ENTRY (entry)));
+	GValue value = G_VALUE_INIT;
+	gulong number;
 
-static gboolean
-update_artist_sort_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source)
-{
-	update_tracks_string (source, RHYTHMDB_PROP_ALBUM_ARTIST_SORTNAME, gtk_entry_get_text (GTK_ENTRY (widget)));
-	return FALSE;
-}
+	switch (property) {
+	case RHYTHMDB_PROP_DATE: {
+		GDate date;
+		char *end;
 
-static gboolean
-update_album_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source)
-{
-	update_tracks_string (source, RHYTHMDB_PROP_ALBUM, gtk_entry_get_text (GTK_ENTRY (widget)));
-	return FALSE;
-}
+		number = strtoul (text, &end, 10);
+		if (end == text || *end != '\0' || number > G_MAXUINT16 || !g_date_valid_year (number))
+			return;
 
-static gboolean
-update_genre_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source)
-{
-	update_tracks_string (source, RHYTHMDB_PROP_GENRE, gtk_entry_get_text (GTK_ENTRY (widget)));
-	return FALSE;
-}
-
-static gboolean
-update_year_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source)
-{
-	const char *text;
-	int year;
-	GDate date;
-	GValue v = {0, };
-
-	text = gtk_entry_get_text (GTK_ENTRY (widget));
-	if (text[0] == '\0') {
-		return FALSE;
+		g_date_clear (&date, 1);
+		g_date_set_dmy (&date, 1, G_DATE_JANUARY, number);
+		number = g_date_get_julian (&date);
+		break;
+	}
+	case RHYTHMDB_PROP_DISC_NUMBER:
+		number = strtoul (text, NULL, 10);
+		break;
+	default:
+		update_tracks_string (source, property, text);
+		return;
 	}
 
-	year = strtol (text, NULL, 10);
-	g_date_clear (&date, 1);
-	g_date_set_dmy (&date, 1, 1, year);
-
-	g_value_init (&v, G_TYPE_ULONG);
-	g_value_set_ulong (&v, g_date_get_julian (&date));
-	update_tracks (source, RHYTHMDB_PROP_DATE, &v);
-	g_value_unset (&v);
-
-	return FALSE;
+	g_value_init (&value, G_TYPE_ULONG);
+	g_value_set_ulong (&value, number);
+	update_tracks (source, property, &value);
+	g_value_unset (&value);
 }
 
-static gboolean
-update_disc_number_cb (GtkWidget *widget, GdkEventFocus *event, RBAudioCdSource *source)
+#if GTK_MAJOR_VERSION >= 4
+static void
+album_entry_focus_left_cb (GtkEventControllerFocus *controller, RBAudioCdSource *source)
 {
-	GValue v = {0, };
-
-	g_value_init (&v, G_TYPE_ULONG);
-	g_value_set_ulong (&v, strtoul (gtk_entry_get_text (GTK_ENTRY (widget)), NULL, 10));
-	update_tracks (source, RHYTHMDB_PROP_DISC_NUMBER, &v);
-	g_value_unset (&v);
-
+	album_entry_updated (gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (controller)), source);
+}
+#else
+static gboolean
+album_entry_focus_out_cb (GtkWidget *entry, GdkEventFocus *event, RBAudioCdSource *source)
+{
+	album_entry_updated (entry, source);
 	return FALSE;
+}
+#endif
+
+static void
+connect_album_entry (RBAudioCdSource *source, GtkWidget *entry, RhythmDBPropType property)
+{
+	g_object_set_data (G_OBJECT (entry), "rb-album-entry-property", GUINT_TO_POINTER (property));
+#if GTK_MAJOR_VERSION >= 4
+	GtkEventController *focus = gtk_event_controller_focus_new ();
+
+	g_signal_connect_object (focus, "leave", G_CALLBACK (album_entry_focus_left_cb), source, 0);
+	gtk_widget_add_controller (entry, focus);
+#else
+	g_signal_connect_object (entry, "focus-out-event", G_CALLBACK (album_entry_focus_out_cb), source, 0);
+#endif
 }
 
 static void

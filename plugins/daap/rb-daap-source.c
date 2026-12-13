@@ -455,7 +455,12 @@ ask_password (RBDAAPSource *source,
 	gchar *message;
 
 	g_object_set (source, "load-status", RB_SOURCE_LOAD_STATUS_WAITING, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (source));
+	parent = GTK_IS_WINDOW (root) ? GTK_WINDOW (root) : NULL;
+#else
 	parent = GTK_WINDOW (gtk_widget_get_toplevel (GTK_WIDGET (source)));
+#endif
 
 	mount_op = gtk_mount_operation_new (parent);
 	auth_data = g_new0 (AuthData, 1);
@@ -796,7 +801,7 @@ rb_daap_source_disconnect (RBDAAPSource *daap_source)
 	rb_debug ("Waiting for DAAP connection to finish");
 	while (daap_source->priv->connection != NULL) {
 		rb_debug ("Waiting for DAAP connection to finish...");
-		gtk_main_iteration ();
+		g_main_context_iteration (NULL, TRUE);
 	}
 
 	daap_source->priv->disconnecting = FALSE;

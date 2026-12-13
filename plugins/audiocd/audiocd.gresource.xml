@@ -2,6 +2,7 @@
 <gresources>
 	<gresource prefix="/org/gnome/Rhythmbox/audiocd">
 		<file preprocess="xml-stripblanks">album-info.ui</file>
+		<file preprocess="xml-stripblanks">album-info-gtk4.ui</file>
 		<file preprocess="xml-stripblanks">audiocd-toolbar.ui</file>
 	</gresource>
 </gresources>

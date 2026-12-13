@@ -194,14 +194,9 @@ music_dirs_done (RBAndroidSource *source)
 			rb_debug ("no music dirs found (%d)", priv->scanned);
 		}
 	} else {
-		GtkWidget *label;
-
 		rb_debug ("no storage areas found");
 		if (gtk_widget_get_visible (priv->info_bar) == FALSE) {
-			label = gtk_label_new (_("No storage areas found on this device. You may need to unlock it and change it to File Transfer mode."));
-			gtk_container_add (GTK_CONTAINER (gtk_info_bar_get_content_area (GTK_INFO_BAR (priv->info_bar))), label);
-			gtk_info_bar_set_message_type (GTK_INFO_BAR (priv->info_bar), GTK_MESSAGE_INFO);
-			gtk_widget_show_all (priv->info_bar);
+			gtk_widget_show (priv->info_bar);
 
 			/* more or less */
 			g_object_set (source, "load-status", RB_SOURCE_LOAD_STATUS_LOADED, NULL);
@@ -561,13 +556,21 @@ impl_show_properties (RBMediaPlayerSource *source, GtkWidget *info_box, GtkWidge
 	char *text;
 
 	g_object_get (source, "plugin", &plugin, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load_plugin_file (plugin, "android-info-gtk4.ui", NULL);
+#else
 	builder = rb_builder_load_plugin_file (G_OBJECT (plugin), "android-info.ui", NULL);
+#endif
 	g_object_unref (plugin);
 
 	/* 'basic' tab stuff */
 
 	widget = GTK_WIDGET (gtk_builder_get_object (builder, "android-basic-info"));
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (info_box), widget);
+#else
 	gtk_box_pack_start (GTK_BOX (info_box), widget, TRUE, TRUE, 0);
+#endif
 
 	g_object_get (source, "base-query-model", &model, NULL);
 	widget = GTK_WIDGET (gtk_builder_get_object (builder, "num-tracks"));
@@ -892,6 +895,7 @@ impl_constructed (GObject *object)
 	RhythmDBEntryType *entry_type;
 	RBShell *shell;
 	char **output_formats;
+	GtkWidget *label;
 
 	source = RB_ANDROID_SOURCE (object);
 	priv = GET_PRIVATE (source);
@@ -900,10 +904,23 @@ impl_constructed (GObject *object)
 	RB_CHAIN_GOBJECT_METHOD (rb_android_source_parent_class, constructed, object);
 
 	priv->info_bar = gtk_info_bar_new ();
+	label = gtk_label_new (_("No storage areas found on this device. You may need to unlock it and change it to File Transfer mode."));
+	gtk_info_bar_set_message_type (GTK_INFO_BAR (priv->info_bar), GTK_MESSAGE_INFO);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_label_set_wrap (GTK_LABEL (label), TRUE);
+	gtk_info_bar_add_child (GTK_INFO_BAR (priv->info_bar), label);
+#else
+	gtk_label_set_line_wrap (GTK_LABEL (label), TRUE);
+	gtk_container_add (GTK_CONTAINER (gtk_info_bar_get_content_area (GTK_INFO_BAR (priv->info_bar))), label);
+#endif
 	gtk_grid_attach (GTK_GRID (priv->grid), priv->info_bar, 0, 0, 1, 1);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (source), priv->grid);
+#else
 	gtk_container_add (GTK_CONTAINER (source), priv->grid);
 	gtk_widget_show_all (priv->grid);
+#endif
 	gtk_widget_hide (priv->info_bar);
 
 	rb_device_source_set_display_details (RB_DEVICE_SOURCE (source));

@@ -38,10 +38,16 @@
 #include <glib-object.h>
 #include <glib/gstdio.h>
 #ifdef GDK_WINDOWING_X11
+#if GTK_MAJOR_VERSION >= 4
+#include <gdk/x11/gdkx.h>
+#else
 #include <gdk/gdkx.h>
 #endif
+#endif
+#if GTK_MAJOR_VERSION < 4
 #include <brasero-media.h>
 #include <brasero-medium-monitor.h>
+#endif
 
 #include <libxml/xmlerror.h>
 #include <libxml/xmlwriter.h>
@@ -72,6 +78,12 @@ struct _RBDiscRecorderPlugin
 	GAction        *burn_action;
 	GAction        *copy_action;
 
+#if GTK_MAJOR_VERSION >= 4
+	GVolumeMonitor *volume_monitor;
+	GSubprocess    *writer_check;
+	gboolean        has_writer;
+	gboolean        recheck_writer;
+#endif
 };
 
 struct _RBDiscRecorderPluginClass
@@ -121,7 +133,6 @@ rb_disc_recorder_plugin_start_burning (RBDiscRecorderPlugin *pi,
 					  gboolean copy)
 {
 	GtkWidget *main_window;
-	GdkWindow *window;
 	GPtrArray *array;
 	char **args, *xid_str = NULL;
 	GError *error = NULL;
@@ -140,14 +151,20 @@ rb_disc_recorder_plugin_start_burning (RBDiscRecorderPlugin *pi,
 	g_object_get (shell, "window", &main_window, NULL);
 	g_object_unref (shell);
 
-	window = gtk_widget_get_window (main_window);
-	if (window && GDK_IS_X11_WINDOW (window)) {
-		int xid;
-		xid = gdk_x11_window_get_xid (window);
-		xid_str = g_strdup_printf ("%d", xid);
+#ifdef GDK_WINDOWING_X11
+#if GTK_MAJOR_VERSION >= 4
+	GdkSurface *surface = gtk_native_get_surface (GTK_NATIVE (main_window));
+	if (GDK_IS_X11_SURFACE (surface)) {
+		xid_str = g_strdup_printf ("%lu", (unsigned long) gdk_x11_surface_get_xid (surface));
+#else
+	GdkWindow *window = gtk_widget_get_window (main_window);
+	if (GDK_IS_X11_WINDOW (window)) {
+		xid_str = g_strdup_printf ("%lu", (unsigned long) gdk_x11_window_get_xid (window));
+#endif
 		g_ptr_array_add (array, "-x");
 		g_ptr_array_add (array, xid_str);
 	}
+#endif
 	
 	g_ptr_array_add (array, NULL);
 	args = (char **) g_ptr_array_free (array, FALSE);
@@ -170,6 +187,7 @@ rb_disc_recorder_plugin_start_burning (RBDiscRecorderPlugin *pi,
 	
 	g_free (xid_str);
 	g_free (args);
+	g_object_unref (main_window);
 	
 	return ret;
 }
@@ -434,10 +452,15 @@ source_burn (RBDiscRecorderPlugin *pi,
 	g_object_get (source, "name", &name, NULL);
 	rb_debug ("Burning playlist %s", name);
 
+#if GTK_MAJOR_VERSION >= 4
+	parent = GTK_WIDGET (gtk_widget_get_root (GTK_WIDGET (source)));
+#else
 	parent = gtk_widget_get_toplevel (GTK_WIDGET (source));
+#endif
 
 	rb_debug ("Creating audio project");
 	path = rb_disc_recorder_plugin_write_audio_project (name, model, &error);
+	g_object_unref (model);
 	g_free (name);
 
 	if (! path) {
@@ -510,21 +533,22 @@ playlist_row_inserted_cb (GtkTreeModel       *model,
 static gboolean
 rb_disc_recorder_has_burner (RBDiscRecorderPlugin *pi)
 {
+#if GTK_MAJOR_VERSION >= 4
+	return pi->has_writer;
+#else
 	BraseroMediumMonitor *monitor;
 	GSList		     *drives;
+	gboolean has_writer;
 
 	/* Find all drives and check capabilities */
 	monitor = brasero_medium_monitor_get_default ();
 	drives = brasero_medium_monitor_get_drives (monitor, BRASERO_DRIVE_TYPE_WRITER);
 	g_object_unref (monitor);
 
-	g_slist_foreach (drives, (GFunc) g_object_unref, NULL);
-	g_slist_free (drives);
-
-	if (drives != NULL)
-		return TRUE;
-
-	return FALSE;
+	has_writer = (drives != NULL);
+	g_slist_free_full (drives, g_object_unref);
+	return has_writer;
+#endif
 }
 
 
@@ -614,6 +638,61 @@ shell_selected_page_notify_cb (RBShell            *shell,
 	update_source (pi, shell);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void check_for_writer (RBDiscRecorderPlugin *pi);
+
+static void
+writer_check_done_cb (GObject *object, GAsyncResult *result, gpointer data)
+{
+	g_autoptr(RBDiscRecorderPlugin) pi = data;
+	GSubprocess *check = G_SUBPROCESS (object);
+	gboolean has_writer = g_subprocess_wait_check_finish (check, result, NULL);
+	RBShell *shell;
+
+	if (pi->writer_check != check)
+		return;
+
+	g_clear_object (&pi->writer_check);
+	pi->has_writer = has_writer;
+	g_object_get (pi, "object", &shell, NULL);
+	update_source (pi, shell);
+	g_object_unref (shell);
+
+	if (pi->recheck_writer) {
+		pi->recheck_writer = FALSE;
+		check_for_writer (pi);
+	}
+}
+
+/* libbrasero-media links to GTK 3, so query it in a separate process. */
+static void
+check_for_writer (RBDiscRecorderPlugin *pi)
+{
+	PeasPluginInfo *info;
+	g_autofree char *path = NULL;
+	g_autoptr(GError) error = NULL;
+
+	if (pi->writer_check != NULL) {
+		pi->recheck_writer = TRUE;
+		return;
+	}
+
+	info = peas_extension_base_get_plugin_info (PEAS_EXTENSION_BASE (pi));
+	path = g_build_filename (peas_plugin_info_get_module_dir (info), "rb-brasero-writer-check", NULL);
+	pi->writer_check = g_subprocess_new (G_SUBPROCESS_FLAGS_NONE, &error, path, NULL);
+	if (pi->writer_check != NULL)
+		g_subprocess_wait_check_async (pi->writer_check, NULL, writer_check_done_cb, g_object_ref (pi));
+	else
+		rb_debug ("unable to check for CD writers: %s", error->message);
+}
+
+static void
+drive_changed_cb (GVolumeMonitor *monitor, GDrive *drive, RBDiscRecorderPlugin *pi)
+{
+	check_for_writer (pi);
+}
+#endif
+
 static void
 impl_activate (PeasActivatable *plugin)
 {
@@ -633,7 +712,9 @@ impl_activate (PeasActivatable *plugin)
 
 	rb_debug ("RBDiscRecorderPlugin activating");
 
+#if GTK_MAJOR_VERSION < 4
 	brasero_media_library_start ();
+#endif
 
 	g_signal_connect_object (G_OBJECT (shell),
 				 "notify::selected-page",
@@ -659,6 +740,14 @@ impl_activate (PeasActivatable *plugin)
 
 	update_source (pi, shell);
 
+#if GTK_MAJOR_VERSION >= 4
+	pi->volume_monitor = g_volume_monitor_get ();
+	g_signal_connect (pi->volume_monitor, "drive-connected", G_CALLBACK (drive_changed_cb), pi);
+	g_signal_connect (pi->volume_monitor, "drive-disconnected", G_CALLBACK (drive_changed_cb), pi);
+	g_signal_connect (pi->volume_monitor, "drive-changed", G_CALLBACK (drive_changed_cb), pi);
+	check_for_writer (pi);
+#endif
+
 	g_object_unref (shell);
 }
 
@@ -673,6 +762,16 @@ impl_deactivate	(PeasActivatable *plugin)
 	pi->enabled = FALSE;
 
 	rb_debug ("RBDiscRecorderPlugin deactivating");
+
+#if GTK_MAJOR_VERSION >= 4
+	g_signal_handlers_disconnect_by_data (pi->volume_monitor, pi);
+	g_clear_object (&pi->volume_monitor);
+	if (pi->writer_check != NULL)
+		g_subprocess_force_exit (pi->writer_check);
+	g_clear_object (&pi->writer_check);
+	pi->has_writer = FALSE;
+	pi->recheck_writer = FALSE;
+#endif
 
 	update_source (pi, shell);
 

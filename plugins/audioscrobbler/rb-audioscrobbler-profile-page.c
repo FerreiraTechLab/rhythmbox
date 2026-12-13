@@ -103,8 +103,9 @@ struct _RBAudioscrobblerProfilePagePrivate {
 	GtkWidget *top_artists_area;
 	GtkWidget *top_artists_wrap_box;
 
-	GHashTable *button_to_popup_menu_map;
-	GHashTable *popup_menu_to_data_map;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *item_popover;
+#endif
 
 	GMenu *toolbar_menu;
 	GSimpleAction *love_action;
@@ -140,8 +141,6 @@ static void login_status_change_cb (RBAudioscrobblerAccount *account,
                                     RBAudioscrobblerProfilePage *page);
 
 /* scrobbling enabled preference */
-void scrobbling_enabled_check_toggled_cb (GtkToggleButton *togglebutton,
-                                          RBAudioscrobblerProfilePage *page);
 static void scrobbler_settings_changed_cb (GSettings *settings,
 					   const char *key,
                                            RBAudioscrobblerProfilePage *page);
@@ -205,17 +204,8 @@ static void set_user_list (RBAudioscrobblerProfilePage *page,
 static GtkWidget *create_list_button (RBAudioscrobblerProfilePage *page,
                                       RBAudioscrobblerUserData *data,
                                       int max_sibling_image_width);
-static GtkWidget *create_popup_menu (RBAudioscrobblerProfilePage *page,
-                                     RBAudioscrobblerUserData *data);
-
-/* callbacks from data list buttons and related popup menus */
 static void list_item_clicked_cb (GtkButton *button, RBAudioscrobblerProfilePage *page);
-static void list_item_view_url_activated_cb (GtkMenuItem *menuitem,
-                                             RBAudioscrobblerProfilePage *page);
-static void list_item_listen_similar_artists_activated_cb (GtkMenuItem *menuitem,
-                                                           RBAudioscrobblerProfilePage *page);
-static void list_item_listen_top_fans_activated_cb (GtkMenuItem *menuitem,
-                                                    RBAudioscrobblerProfilePage *page);
+static void init_profile_item_actions (RBAudioscrobblerProfilePage *page);
 
 /* RBDisplayPage implementations */
 static void impl_selected (RBDisplayPage *page);
@@ -238,12 +228,18 @@ rb_audioscrobbler_profile_page_new (RBShell *shell, GObject *plugin, RBAudioscro
 	char *name;
 	gchar *icon_name;
 	GIcon *icon;
+	GtkIconTheme *theme;
 
 	g_object_get (shell, "db", &db, NULL);
 	g_object_get (service, "name", &name, NULL);
 
 	icon_name = g_strconcat (rb_audioscrobbler_service_get_name (service), "-symbolic", NULL);
-	if (gtk_icon_theme_has_icon (gtk_icon_theme_get_default (), icon_name))
+#if GTK_MAJOR_VERSION >= 4
+	theme = gtk_icon_theme_get_for_display (gdk_display_get_default ());
+#else
+	theme = gtk_icon_theme_get_default ();
+#endif
+	if (gtk_icon_theme_has_icon (theme, icon_name))
 		icon = g_themed_icon_new (icon_name);
 	else
 		icon = g_themed_icon_new ("network-server-symbolic");
@@ -309,9 +305,27 @@ static void
 rb_audioscrobbler_profile_page_init (RBAudioscrobblerProfilePage *page)
 {
 	page->priv = G_TYPE_INSTANCE_GET_PRIVATE (page, RB_TYPE_AUDIOSCROBBLER_PROFILE_PAGE, RBAudioscrobblerProfilePagePrivate);
+}
 
-	page->priv->button_to_popup_menu_map = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_object_unref);
-	page->priv->popup_menu_to_data_map = g_hash_table_new (g_direct_hash, g_direct_equal);
+static void
+append_profile_child (GtkWidget *box, GtkWidget *child, gboolean expand)
+{
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (child, expand);
+	gtk_box_append (GTK_BOX (box), child);
+#else
+	gtk_box_pack_start (GTK_BOX (box), child, expand, expand, 0);
+#endif
+}
+
+static void
+show_profile_area (GtkWidget *widget)
+{
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_show (widget);
+#else
+	gtk_widget_show_all (widget);
+#endif
 }
 
 static void
@@ -338,10 +352,11 @@ rb_audioscrobbler_profile_page_constructed (GObject *object)
 
 	/* create the UI */
 	page->priv->main_vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
-	gtk_box_pack_start (GTK_BOX (page), page->priv->main_vbox, TRUE, TRUE, 0);
+	append_profile_child (GTK_WIDGET (page), page->priv->main_vbox, TRUE);
 	gtk_widget_show (page->priv->main_vbox);
 
 	init_actions (page);
+	init_profile_item_actions (page);
 
 	init_login_ui (page);
 	init_profile_ui (page);
@@ -391,9 +406,8 @@ rb_audioscrobbler_profile_page_constructed (GObject *object)
 				 "changed",
 				 G_CALLBACK (scrobbler_settings_changed_cb),
 				 page, 0);
-	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (page->priv->scrobbling_enabled_check),
-				      g_settings_get_boolean (page->priv->settings,
-							      AUDIOSCROBBLER_SCROBBLING_ENABLED_KEY));
+	g_settings_bind (page->priv->settings, AUDIOSCROBBLER_SCROBBLING_ENABLED_KEY,
+			 page->priv->scrobbling_enabled_check, "active", G_SETTINGS_BIND_DEFAULT);
 
 	g_object_unref (shell);
 	g_free (scrobbler_settings);
@@ -431,15 +445,9 @@ rb_audioscrobbler_profile_page_dispose (GObject* object)
 		page->priv->settings = NULL;
 	}
 
-	if (page->priv->button_to_popup_menu_map != NULL) {
-		g_hash_table_unref (page->priv->button_to_popup_menu_map);
-		page->priv->button_to_popup_menu_map = NULL;
-	}
-
-	if (page->priv->popup_menu_to_data_map != NULL) {
-		g_hash_table_unref (page->priv->popup_menu_to_data_map);
-		page->priv->popup_menu_to_data_map = NULL;
-	}
+#if GTK_MAJOR_VERSION >= 4
+	g_clear_pointer (&page->priv->item_popover, gtk_widget_unparent);
+#endif
 
 	G_OBJECT_CLASS (rb_audioscrobbler_profile_page_parent_class)->dispose (object);
 }
@@ -494,13 +502,14 @@ rb_audioscrobbler_profile_page_set_property (GObject *object,
 static void
 init_login_ui (RBAudioscrobblerProfilePage *page)
 {
-	GtkWidget *content_area;
-
 	page->priv->login_bar = gtk_info_bar_new ();
 	page->priv->login_status_label = gtk_label_new ("");
-	page->priv->login_response_button = gtk_button_new ();
-	content_area = gtk_info_bar_get_content_area (GTK_INFO_BAR (page->priv->login_bar));
-	gtk_container_add (GTK_CONTAINER (content_area), page->priv->login_status_label);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_info_bar_add_child (GTK_INFO_BAR (page->priv->login_bar), page->priv->login_status_label);
+#else
+	gtk_container_add (GTK_CONTAINER (gtk_info_bar_get_content_area (GTK_INFO_BAR (page->priv->login_bar))),
+			   page->priv->login_status_label);
+#endif
 	page->priv->login_response_button =
 		gtk_info_bar_add_button (GTK_INFO_BAR (page->priv->login_bar),
 		                         "", GTK_RESPONSE_OK);
@@ -508,7 +517,7 @@ init_login_ui (RBAudioscrobblerProfilePage *page)
 	                  "response",
 	                  G_CALLBACK (login_bar_response_cb),
 	                  page);
-	gtk_box_pack_start (GTK_BOX (page->priv->main_vbox), page->priv->login_bar, FALSE, FALSE, 0);
+	append_profile_child (page->priv->main_vbox, page->priv->login_bar, FALSE);
 }
 
 static GtkWidget *
@@ -531,7 +540,6 @@ static void
 init_profile_ui (RBAudioscrobblerProfilePage *page)
 {
 	GObject *plugin;
-	char *builder_file;
 	GtkBuilder *builder;
 	GtkWidget *combo_container;
 	GtkWidget *w;
@@ -539,9 +547,11 @@ init_profile_ui (RBAudioscrobblerProfilePage *page)
 
 	g_object_get (page, "plugin", &plugin, NULL);
 
-	builder_file = rb_find_plugin_data_file (plugin, "audioscrobbler-profile.ui");
-	g_assert (builder_file != NULL);
-	builder = rb_builder_load (builder_file, page);
+#if GTK_MAJOR_VERSION >= 4
+	builder = rb_builder_load_plugin_file (plugin, "audioscrobbler-profile-gtk4.ui", page);
+#else
+	builder = rb_builder_load_plugin_file (plugin, "audioscrobbler-profile.ui", page);
+#endif
 
 	page->priv->profile_window = GTK_WIDGET (gtk_builder_get_object (builder, "profile_window"));
 
@@ -550,7 +560,6 @@ init_profile_ui (RBAudioscrobblerProfilePage *page)
 	page->priv->username_label = GTK_WIDGET (gtk_builder_get_object (builder, "username_label"));
 	page->priv->playcount_label = GTK_WIDGET (gtk_builder_get_object (builder, "playcount_label"));
 	page->priv->scrobbling_enabled_check = GTK_WIDGET (gtk_builder_get_object (builder, "scrobbling_enabled_check"));
-	g_signal_connect (page->priv->scrobbling_enabled_check, "toggled", G_CALLBACK (scrobbling_enabled_check_toggled_cb), page);
 	page->priv->view_profile_link = GTK_WIDGET (gtk_builder_get_object (builder, "view_profile_link"));
 
 	w = GTK_WIDGET (gtk_builder_get_object (builder, "logout_button"));
@@ -568,7 +577,11 @@ init_profile_ui (RBAudioscrobblerProfilePage *page)
 	page->priv->station_creator_arg_entry = GTK_WIDGET (gtk_builder_get_object (builder, "station_creator_arg_entry"));
 	combo_container = GTK_WIDGET (gtk_builder_get_object (builder, "station_creator_combo_container"));
 	page->priv->station_creator_type_combo = gtk_combo_box_text_new ();
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (combo_container), page->priv->station_creator_type_combo);
+#else
 	gtk_container_add (GTK_CONTAINER (combo_container), page->priv->station_creator_type_combo);
+#endif
 	for (i = 0; i < RB_AUDIOSCROBBLER_RADIO_TYPE_LAST; i++) {
 		gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (page->priv->station_creator_type_combo),
 						rb_audioscrobbler_radio_type_get_text (i));
@@ -590,11 +603,10 @@ init_profile_ui (RBAudioscrobblerProfilePage *page)
 	page->priv->top_artists_wrap_box = create_user_list_wrap_box (page->priv->top_artists_area);
 
 	/* pack profile into main vbox */
-	gtk_box_pack_start (GTK_BOX (page->priv->main_vbox), page->priv->profile_window, TRUE, TRUE, 0);
+	append_profile_child (page->priv->main_vbox, page->priv->profile_window, TRUE);
 
 
 	g_object_unref (plugin);
-	g_free (builder_file);
 	g_object_unref (builder);
 }
 
@@ -678,7 +690,7 @@ init_actions (RBAudioscrobblerProfilePage *page)
 #else
 	page->priv->toolbar = rb_source_toolbar_new (RB_DISPLAY_PAGE (page), accel_group);
 #endif
-	gtk_box_pack_start (GTK_BOX (page->priv->main_vbox), GTK_WIDGET (page->priv->toolbar), FALSE, FALSE, 0);
+	append_profile_child (page->priv->main_vbox, GTK_WIDGET (page->priv->toolbar), FALSE);
 
 	g_object_unref (shell);
 	g_object_unref (plugin);
@@ -811,7 +823,7 @@ login_status_change_cb (RBAudioscrobblerAccount *account,
 	gtk_label_set_label (GTK_LABEL (page->priv->login_status_label), label_text);
 	gtk_button_set_label (GTK_BUTTON (page->priv->login_response_button), button_text);
 	if (show_login_bar == TRUE) {
-		gtk_widget_show_all (page->priv->login_bar);
+		show_profile_area (page->priv->login_bar);
 	} else {
 		gtk_widget_hide (page->priv->login_bar);
 	}
@@ -830,15 +842,6 @@ login_status_change_cb (RBAudioscrobblerAccount *account,
 	g_free (button_text);
 }
 
-void
-scrobbling_enabled_check_toggled_cb (GtkToggleButton *togglebutton,
-                                     RBAudioscrobblerProfilePage *page)
-{
-	g_settings_set_boolean (page->priv->settings,
-				AUDIOSCROBBLER_SCROBBLING_ENABLED_KEY,
-				gtk_toggle_button_get_active (togglebutton));
-}
-
 static void
 scrobbler_settings_changed_cb (GSettings *settings,
 			       const char *key,
@@ -850,8 +853,6 @@ scrobbler_settings_changed_cb (GSettings *settings,
 	}
 
 	enabled = g_settings_get_boolean (settings, key);
-	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (page->priv->scrobbling_enabled_check),
-	                              enabled);
 
 	if (page->priv->audioscrobbler != NULL && enabled == FALSE) {
 		g_object_unref (page->priv->audioscrobbler);
@@ -1118,7 +1119,7 @@ station_creator_button_clicked_cb (GtkButton *button,
 {
 	const char *arg;
 
-	arg = gtk_entry_get_text (GTK_ENTRY (page->priv->station_creator_arg_entry));
+	arg = gtk_entry_buffer_get_text (gtk_entry_get_buffer (GTK_ENTRY (page->priv->station_creator_arg_entry)));
 
 	if (arg[0] != '\0') {
 		RBAudioscrobblerRadioType type;
@@ -1140,7 +1141,7 @@ station_creator_button_clicked_cb (GtkButton *button,
 		g_object_get (shell, "display-page-tree", &page_tree, NULL);
 		rb_display_page_tree_select (page_tree, RB_DISPLAY_PAGE (radio));
 
-		gtk_entry_set_text (GTK_ENTRY (page->priv->station_creator_arg_entry), "");
+		gtk_entry_buffer_delete_text (gtk_entry_get_buffer (GTK_ENTRY (page->priv->station_creator_arg_entry)), 0, -1);
 
 		g_free (url);
 		g_free (name);
@@ -1424,7 +1425,7 @@ recent_tracks_updated_cb (RBAudioscrobblerUser *user,
 	set_user_list (page, page->priv->recent_tracks_wrap_box, recent_tracks);
 
 	if (recent_tracks != NULL && recent_tracks->len != 0) {
-		gtk_widget_show_all (page->priv->recent_tracks_area);
+		show_profile_area (page->priv->recent_tracks_area);
 	} else {
 		gtk_widget_hide (page->priv->recent_tracks_area);
 	}
@@ -1438,7 +1439,7 @@ top_tracks_updated_cb (RBAudioscrobblerUser *user,
 	set_user_list (page, page->priv->top_tracks_wrap_box, top_tracks);
 
 	if (top_tracks != NULL && top_tracks->len != 0) {
-		gtk_widget_show_all (page->priv->top_tracks_area);
+		show_profile_area (page->priv->top_tracks_area);
 	} else {
 		gtk_widget_hide (page->priv->top_tracks_area);
 	}
@@ -1452,7 +1453,7 @@ loved_tracks_updated_cb (RBAudioscrobblerUser *user,
 	set_user_list (page, page->priv->loved_tracks_wrap_box, loved_tracks);
 
 	if (loved_tracks != NULL && loved_tracks->len != 0) {
-		gtk_widget_show_all (page->priv->loved_tracks_area);
+		show_profile_area (page->priv->loved_tracks_area);
 	} else {
 		gtk_widget_hide (page->priv->loved_tracks_area);
 	}
@@ -1466,7 +1467,7 @@ top_artists_updated_cb (RBAudioscrobblerUser *user,
 	set_user_list (page, page->priv->top_artists_wrap_box, top_artists);
 
 	if (top_artists != NULL && top_artists->len != 0) {
-		gtk_widget_show_all (page->priv->top_artists_area);
+		show_profile_area (page->priv->top_artists_area);
 	} else {
 		gtk_widget_hide (page->priv->top_artists_area);
 	}
@@ -1496,10 +1497,6 @@ set_user_list (RBAudioscrobblerProfilePage *page,
 	     button_node = g_list_next (button_node)) {
 		GtkWidget *button = button_node->data;
 #endif
-		gpointer menu = g_hash_table_lookup (page->priv->button_to_popup_menu_map, button);
-
-		g_hash_table_remove (page->priv->popup_menu_to_data_map, menu);
-		g_hash_table_remove (page->priv->button_to_popup_menu_map, button);
 #if GTK_MAJOR_VERSION >= 4
 		egg_wrap_box_remove_child (EGG_WRAP_BOX (list_wrap_box), button);
 #else
@@ -1528,14 +1525,9 @@ set_user_list (RBAudioscrobblerProfilePage *page,
 		for (i = 0; i < list_data->len; i++) {
 			RBAudioscrobblerUserData *data;
 			GtkWidget *button;
-			GtkWidget *menu;
 
 			data = g_ptr_array_index (list_data, i);
 			button = create_list_button (page, data, max_image_width);
-			menu = create_popup_menu (page, data);
-
-			g_hash_table_insert (page->priv->button_to_popup_menu_map, button, g_object_ref_sink (menu));
-			g_hash_table_insert (page->priv->popup_menu_to_data_map, menu, data);
 
 			egg_wrap_box_insert_child (EGG_WRAP_BOX (list_wrap_box),
 			                           button,
@@ -1543,6 +1535,12 @@ set_user_list (RBAudioscrobblerProfilePage *page,
 			                           EGG_WRAP_BOX_H_EXPAND);
 		}
 	}
+}
+
+static void
+release_list_item_data (gpointer data)
+{
+	g_boxed_free (RB_TYPE_AUDIOSCROBBLER_USER_DATA, data);
 }
 
 /* creates a button for use in a list */
@@ -1556,36 +1554,28 @@ create_list_button (RBAudioscrobblerProfilePage *page,
 	char *button_markup;
 	int label_indent;
 	GtkWidget *label;
-	GtkWidget *label_alignment;
 
 	button = gtk_button_new ();
-	gtk_button_set_alignment (GTK_BUTTON (button),
-		                  0, 0.5);
-	gtk_button_set_focus_on_click (GTK_BUTTON (button),
-		                       FALSE);
-	gtk_button_set_relief (GTK_BUTTON (button),
-		               GTK_RELIEF_NONE);
-
 	button_contents = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_focus_on_click (button, FALSE);
+	gtk_widget_add_css_class (button, "flat");
+	gtk_button_set_child (GTK_BUTTON (button), button_contents);
+#else
+	gtk_button_set_focus_on_click (GTK_BUTTON (button), FALSE);
+	gtk_button_set_relief (GTK_BUTTON (button), GTK_RELIEF_NONE);
 	gtk_container_add (GTK_CONTAINER (button), button_contents);
+#endif
 
 	if (data->image != NULL) {
-		GtkWidget *image;
-		GtkWidget *viewport;
-		GtkWidget *alignment;
+		GtkWidget *image = gtk_image_new_from_pixbuf (data->image);
 
-		image = gtk_image_new_from_pixbuf (data->image);
-
-		viewport = gtk_viewport_new (NULL, NULL);
-		gtk_container_add (GTK_CONTAINER (viewport), image);
-
-		alignment = gtk_alignment_new (0, 0.5, 0, 0);
-		gtk_container_add (GTK_CONTAINER (alignment), viewport);
-
-		gtk_box_pack_start (GTK_BOX (button_contents),
-		                    alignment,
-		                    FALSE, FALSE, 0);
-
+		gtk_widget_set_valign (image, GTK_ALIGN_CENTER);
+#if GTK_MAJOR_VERSION >= 4
+		gtk_box_append (GTK_BOX (button_contents), image);
+#else
+		gtk_box_pack_start (GTK_BOX (button_contents), image, FALSE, FALSE, 0);
+#endif
 		label_indent = max_sibling_image_width - gdk_pixbuf_get_width (data->image);
 	} else {
 		label_indent = 4;
@@ -1613,194 +1603,126 @@ create_list_button (RBAudioscrobblerProfilePage *page,
 	gtk_label_set_markup (GTK_LABEL (label), button_markup);
 	g_free (button_markup);
 
-	label_alignment = gtk_alignment_new (0, 0.5, 0, 0);
-	gtk_container_add (GTK_CONTAINER (label_alignment), label);
+	gtk_label_set_xalign (GTK_LABEL (label), 0);
+	gtk_widget_set_margin_start (label, label_indent);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_box_append (GTK_BOX (button_contents), label);
+#else
+	gtk_box_pack_start (GTK_BOX (button_contents), label, FALSE, FALSE, 0);
+#endif
 
-	gtk_alignment_set_padding (GTK_ALIGNMENT (label_alignment),
-	                           0, 0,
-	                           label_indent, 0);
-
-	gtk_box_pack_start (GTK_BOX (button_contents),
-	                    label_alignment,
-	                    FALSE, FALSE, 0);
-
-	g_signal_connect (button,
-		          "clicked",
-		          G_CALLBACK (list_item_clicked_cb),
-		          page);
+	g_object_set_data_full (G_OBJECT (button), "rb-user-data",
+				g_boxed_copy (RB_TYPE_AUDIOSCROBBLER_USER_DATA, data),
+				release_list_item_data);
+	g_signal_connect_object (button, "clicked", G_CALLBACK (list_item_clicked_cb), page, 0);
 
 	return button;
 }
 
-/* creates a menu to be popped up when a button is clicked */
-static GtkWidget *
-create_popup_menu (RBAudioscrobblerProfilePage *page,
-                   RBAudioscrobblerUserData *data)
+static void
+view_profile_item_cb (GSimpleAction *action, GVariant *parameter, gpointer data)
 {
-	GtkWidget *menu;
+	RBAudioscrobblerProfilePage *page = data;
+	const char *item_url = g_variant_get_string (parameter, NULL);
+	g_autofree char *url = NULL;
 
-	menu = gtk_menu_new ();
+	if (g_str_has_prefix (item_url, "http://") || g_str_has_prefix (item_url, "https://"))
+		url = g_strdup (item_url);
+	else
+		url = g_strconcat ("http://", item_url, NULL);
 
-	/* Visit on website */
-	if (data->url != NULL && data->url[0] != '\0') {
-		GtkWidget *view_url_item;
-		char *item_text;
-
-		/* Translators: %s is the name of the audioscrobbler service, for example "Last.fm".
-		 * This is the label for menu item which when activated will take the user to the
-		 * artist/track's page on the service's website. */
-		item_text = g_strdup_printf (_("_View on %s"),
-		                             rb_audioscrobbler_service_get_name (page->priv->service));
-		view_url_item = gtk_menu_item_new_with_mnemonic (item_text);
-		g_signal_connect (view_url_item,
-				  "activate",
-				  G_CALLBACK (list_item_view_url_activated_cb),
-				  page);
-
-		gtk_menu_shell_append (GTK_MENU_SHELL (menu), view_url_item);
-		g_free (item_text);
-	}
-
-	/* Similar artists radio */
-	if (data->type == RB_AUDIOSCROBBLER_USER_DATA_TYPE_TRACK ||
-	    data->type == RB_AUDIOSCROBBLER_USER_DATA_TYPE_ARTIST) {
-		GtkWidget *similar_artists_item;
-
-		similar_artists_item = gtk_menu_item_new_with_mnemonic (_("Listen to _Similar Artists Radio"));
-		g_signal_connect (similar_artists_item,
-				  "activate",
-				  G_CALLBACK (list_item_listen_similar_artists_activated_cb),
-				  page);
-
-		gtk_menu_shell_append (GTK_MENU_SHELL (menu), similar_artists_item);
-	}
-
-	/* Top fans radio */
-	if (data->type == RB_AUDIOSCROBBLER_USER_DATA_TYPE_TRACK ||
-	    data->type == RB_AUDIOSCROBBLER_USER_DATA_TYPE_ARTIST) {
-		GtkWidget *top_fans_item;
-
-		top_fans_item = gtk_menu_item_new_with_mnemonic (_("Listen to _Top Fans Radio"));
-		g_signal_connect (top_fans_item,
-				  "activate",
-				  G_CALLBACK (list_item_listen_top_fans_activated_cb),
-				  page);
-
-		gtk_menu_shell_append (GTK_MENU_SHELL (menu), top_fans_item);
-	}
-
-	gtk_widget_show_all (menu);
-
-	return menu;
+#if GTK_MAJOR_VERSION >= 4
+	GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (page));
+	gtk_show_uri (GTK_IS_WINDOW (root) ? GTK_WINDOW (root) : NULL, url, GDK_CURRENT_TIME);
+#else
+	gtk_show_uri (gtk_widget_get_screen (GTK_WIDGET (page)), url, GDK_CURRENT_TIME, NULL);
+#endif
 }
 
-/* popup the appropriate menu */
+static void
+listen_to_profile_radio_cb (GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+	RBAudioscrobblerProfilePage *page = data;
+	const char *artist = g_variant_get_string (parameter, NULL);
+	RBAudioscrobblerRadioType type;
+	g_autofree char *url = NULL;
+	g_autofree char *name = NULL;
+	RBSource *radio;
+	RBShell *shell;
+	RBDisplayPageTree *page_tree;
+
+	type = g_str_equal (g_action_get_name (G_ACTION (action)), "similar-artists")
+		? RB_AUDIOSCROBBLER_RADIO_TYPE_SIMILAR_ARTISTS
+		: RB_AUDIOSCROBBLER_RADIO_TYPE_TOP_FANS;
+	url = g_strdup_printf (rb_audioscrobbler_radio_type_get_url (type), artist);
+	name = g_strdup_printf (rb_audioscrobbler_radio_type_get_default_name (type), artist);
+	radio = add_radio_station (page, url, name);
+	g_object_get (page, "shell", &shell, NULL);
+	g_object_get (shell, "display-page-tree", &page_tree, NULL);
+	rb_display_page_tree_select (page_tree, RB_DISPLAY_PAGE (radio));
+	g_object_unref (page_tree);
+	g_object_unref (shell);
+}
+
+static void
+init_profile_item_actions (RBAudioscrobblerProfilePage *page)
+{
+	const GActionEntry actions[] = {
+		{ "view", view_profile_item_cb, "s" },
+		{ "similar-artists", listen_to_profile_radio_cb, "s" },
+		{ "top-fans", listen_to_profile_radio_cb, "s" },
+	};
+	g_autoptr(GSimpleActionGroup) group = g_simple_action_group_new ();
+
+	g_action_map_add_action_entries (G_ACTION_MAP (group), actions, G_N_ELEMENTS (actions), page);
+	gtk_widget_insert_action_group (GTK_WIDGET (page), "profile-item", G_ACTION_GROUP (group));
+}
+
+static void
+append_profile_item (GMenu *menu, const char *label, const char *action, const char *target)
+{
+	g_autoptr(GMenuItem) item = g_menu_item_new (label, NULL);
+
+	g_menu_item_set_action_and_target (item, action, "s", target);
+	g_menu_append_item (menu, item);
+}
+
 static void
 list_item_clicked_cb (GtkButton *button, RBAudioscrobblerProfilePage *page)
 {
-	GtkWidget *menu;
-
-	menu = g_hash_table_lookup (page->priv->button_to_popup_menu_map, button);
-
-	/* show menu if it has any items in it */
-	if (g_list_length (gtk_container_get_children (GTK_CONTAINER (menu))) != 0) {
-		gtk_menu_popup (GTK_MENU (menu), NULL, NULL, NULL, NULL, 0, gtk_get_current_event_time ());
-	}
-}
-
-static void
-list_item_view_url_activated_cb (GtkMenuItem *menuitem,
-                                 RBAudioscrobblerProfilePage *page)
-{
-	GtkWidget *menu;
-	RBAudioscrobblerUserData *data;
-
-	menu = gtk_widget_get_parent (GTK_WIDGET (menuitem));
-	data = g_hash_table_lookup (page->priv->popup_menu_to_data_map, menu);
-
-	/* some urls are given to us without the http:// prefix */
-	if (g_str_has_prefix (data->url, "http://") || g_str_has_prefix (data->url, "https://")) {
-		gtk_show_uri (NULL, data->url, GDK_CURRENT_TIME, NULL);
-	} else {
-		char *url;
-		url = g_strdup_printf ("%s%s", "http://", data->url);
-		gtk_show_uri (NULL, url, GDK_CURRENT_TIME, NULL);
-		g_free (url);
-	}
-}
-
-static void
-list_item_listen_similar_artists_activated_cb (GtkMenuItem *menuitem,
-                                               RBAudioscrobblerProfilePage *page)
-{
-	GtkWidget *menu;
-	RBAudioscrobblerUserData *data;
+	RBAudioscrobblerUserData *data = g_object_get_data (G_OBJECT (button), "rb-user-data");
 	const char *artist = NULL;
-	char *radio_url;
-	char *radio_name;
-	RBSource *radio;
-	RBShell *shell;
-	RBDisplayPageTree *page_tree;
+	g_autoptr(GMenu) menu = g_menu_new ();
 
-	menu = gtk_widget_get_parent (GTK_WIDGET (menuitem));
-	data = g_hash_table_lookup (page->priv->popup_menu_to_data_map, menu);
-	if (data->type == RB_AUDIOSCROBBLER_USER_DATA_TYPE_ARTIST) {
-		artist = data->artist.name;
-	} else if (data->type == RB_AUDIOSCROBBLER_USER_DATA_TYPE_TRACK) {
-		artist = data->track.artist;
+	if (data->url != NULL && data->url[0] != '\0') {
+		/* Translators: %s is the service name, for example "Last.fm". */
+		g_autofree char *text = g_strdup_printf (_("_View on %s"),
+						 rb_audioscrobbler_service_get_name (page->priv->service));
+		append_profile_item (menu, text, "profile-item.view", data->url);
 	}
-
-	radio_url = g_strdup_printf (rb_audioscrobbler_radio_type_get_url (RB_AUDIOSCROBBLER_RADIO_TYPE_SIMILAR_ARTISTS),
-	                             artist);
-	radio_name = g_strdup_printf (rb_audioscrobbler_radio_type_get_default_name (RB_AUDIOSCROBBLER_RADIO_TYPE_SIMILAR_ARTISTS),
-	                              artist);
-
-	radio = add_radio_station (page, radio_url, radio_name);
-	g_object_get (page, "shell", &shell, NULL);
-	g_object_get (shell, "display-page-tree", &page_tree, NULL);
-	rb_display_page_tree_select (page_tree, RB_DISPLAY_PAGE (radio));
-
-	g_free (radio_url);
-	g_free (radio_name);
-	g_object_unref (shell);
-	g_object_unref (page_tree);
-}
-
-static void
-list_item_listen_top_fans_activated_cb (GtkMenuItem *menuitem,
-                                        RBAudioscrobblerProfilePage *page)
-{
-	GtkWidget *menu;
-	RBAudioscrobblerUserData *data;
-	const char *artist = NULL;
-	char *radio_url;
-	char *radio_name;
-	RBSource *radio;
-	RBShell *shell;
-	RBDisplayPageTree *page_tree;
-
-	menu = gtk_widget_get_parent (GTK_WIDGET (menuitem));
-	data = g_hash_table_lookup (page->priv->popup_menu_to_data_map, menu);
-	if (data->type == RB_AUDIOSCROBBLER_USER_DATA_TYPE_ARTIST) {
+	if (data->type == RB_AUDIOSCROBBLER_USER_DATA_TYPE_ARTIST)
 		artist = data->artist.name;
-	} else if (data->type == RB_AUDIOSCROBBLER_USER_DATA_TYPE_TRACK) {
+	else if (data->type == RB_AUDIOSCROBBLER_USER_DATA_TYPE_TRACK)
 		artist = data->track.artist;
+
+	if (artist != NULL) {
+		append_profile_item (menu, _("Listen to _Similar Artists Radio"), "profile-item.similar-artists", artist);
+		append_profile_item (menu, _("Listen to _Top Fans Radio"), "profile-item.top-fans", artist);
 	}
+	if (g_menu_model_get_n_items (G_MENU_MODEL (menu)) == 0)
+		return;
 
-	radio_url = g_strdup_printf (rb_audioscrobbler_radio_type_get_url (RB_AUDIOSCROBBLER_RADIO_TYPE_TOP_FANS),
-	                             artist);
-	radio_name = g_strdup_printf (rb_audioscrobbler_radio_type_get_default_name (RB_AUDIOSCROBBLER_RADIO_TYPE_TOP_FANS),
-	                              artist);
+#if GTK_MAJOR_VERSION >= 4
+	if (page->priv->item_popover != NULL)
+		gtk_popover_menu_set_menu_model (GTK_POPOVER_MENU (page->priv->item_popover), G_MENU_MODEL (menu));
+	rb_widget_popup_menu (&page->priv->item_popover, G_MENU_MODEL (menu), GTK_WIDGET (page));
+#else
+	GtkWidget *popup = gtk_menu_new_from_model (G_MENU_MODEL (menu));
 
-	radio = add_radio_station (page, radio_url, radio_name);
-	g_object_get (page, "shell", &shell, NULL);
-	g_object_get (shell, "display-page-tree", &page_tree, NULL);
-	rb_display_page_tree_select (page_tree, RB_DISPLAY_PAGE (radio));
-
-	g_free (radio_url);
-	g_free (radio_name);
-	g_object_unref (shell);
-	g_object_unref (page_tree);
+	gtk_menu_attach_to_widget (GTK_MENU (popup), GTK_WIDGET (button), NULL);
+	g_signal_connect (popup, "selection-done", G_CALLBACK (gtk_widget_destroy), NULL);
+	gtk_menu_popup (GTK_MENU (popup), NULL, NULL, NULL, NULL, 0, gtk_get_current_event_time ());
+#endif
 }
 
 static void

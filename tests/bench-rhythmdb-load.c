@@ -41,47 +41,17 @@
 #include "rhythmdb-tree.h"
 #include "rb-podcast-entry-types.h"
 
-/* test utils */
-gboolean waiting, signaled;
-char *sig_name;
-
-
-static void
-mark_signal (void)
-{
-	if (signaled) {
-		rb_debug ("got signal '%s' multiple times", sig_name);
-	} else {
-		rb_debug ("got signal '%s'", sig_name);
-		signaled = TRUE;
-		if (waiting)
-			gtk_main_quit ();
-	}
-}
+typedef struct {
+	GMainLoop *loop;
+	gboolean completed;
+} LoadState;
 
 static void
-set_waiting_signal (GObject *o, const char *name)
+load_complete_cb (RhythmDB *db, LoadState *load)
 {
-	signaled = FALSE;
-	waiting = FALSE;
-	sig_name = g_strdup (name);
-	g_signal_connect (o, sig_name, G_CALLBACK (mark_signal), NULL);
+	load->completed = TRUE;
+	g_main_loop_quit (load->loop);
 }
-
-static void wait_for_signal (void)
-{
-	if (!signaled) {
-		rb_debug ("waiting for signal '%s'", sig_name);
-		waiting = TRUE;
-		gtk_main ();
-	} else {
-		rb_debug ("no need to wait for signal '%s', already received", sig_name);
-	}
-
-	g_free (sig_name);
-	sig_name = NULL;
-}
-
 
 int 
 main (int argc, char **argv)
@@ -89,6 +59,7 @@ main (int argc, char **argv)
 	RhythmDB *db;
 	char *name;
 	int i;
+	LoadState load = {0};
 
 	if (argc < 2) {
 		name = g_build_filename (rb_user_data_dir(), "rhythmdb.xml", NULL);
@@ -101,7 +72,11 @@ main (int argc, char **argv)
 
 	rb_threads_init ();
 	setlocale (LC_ALL, "");
+#if GTK_MAJOR_VERSION >= 4
+	gtk_init ();
+#else
 	gtk_init (&argc, &argv);
+#endif
 	rb_debug_init (FALSE);
 	rb_refstring_system_init ();
 	rb_file_helpers_init ();
@@ -109,14 +84,17 @@ main (int argc, char **argv)
 	db = rhythmdb_tree_new ("test");
 	g_object_set (G_OBJECT (db), "name", name, NULL);
 	g_free (name);
+	load.loop = g_main_loop_new (NULL, FALSE);
+	g_signal_connect (db, "load-complete", G_CALLBACK (load_complete_cb), &load);
 
 	for (i = 1; i <= 10; i++) {
 		int j;
 		rb_profile_start ("10 rhythmdb loads");
 		for (j = 1; j <= 10; j++) {
-			set_waiting_signal (G_OBJECT (db), "load-complete");
+			load.completed = FALSE;
 			rhythmdb_load (db);
-			wait_for_signal ();
+			if (!load.completed)
+				g_main_loop_run (load.loop);
 
 			rhythmdb_entry_delete_by_type (db, RHYTHMDB_ENTRY_TYPE_SONG);
 			rhythmdb_entry_delete_by_type (db, rhythmdb_entry_type_get_by_name (db, "iradio"));
@@ -130,6 +108,7 @@ main (int argc, char **argv)
 	rhythmdb_shutdown (db);
 	g_object_unref (G_OBJECT (db));
 	db = NULL;
+	g_main_loop_unref (load.loop);
 	
 	rb_file_helpers_shutdown ();
         rb_refstring_system_shutdown ();

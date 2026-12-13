@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0" />
+  <object class="GtkBox" id="passcode_widget">
+    <property name="visible">True</property>
+    <property name="focusable">False</property>
+    <child>
+      <object class="GtkBox" id="vbox98">
+        <property name="visible">True</property>
+        <property name="focusable">False</property>
+        <property name="orientation">vertical</property>
+        <child>
+          <object class="GtkLabel" id="label2">
+            <property name="visible">True</property>
+            <property name="focusable">False</property>
+            <property name="label" translatable="yes">Add Remote</property>
+            <property name="xalign">0</property>
+            <attributes>
+              <attribute name="weight" value="bold" />
+            </attributes>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="pairing_widget">
+            <property name="visible">True</property>
+            <property name="focusable">False</property>
+            <property name="vexpand">true</property>
+            <child>
+              <object class="GtkBox" id="vbox99">
+                <property name="visible">True</property>
+                <property name="focusable">False</property>
+                <property name="orientation">vertical</property>
+                <property name="spacing">16</property>
+                <child>
+                  <object class="GtkLabel" id="label1">
+                    <property name="visible">True</property>
+                    <property name="focusable">False</property>
+                    <property name="label" translatable="yes">Please enter the passcode displayed on your device.</property>
+                    <property name="xalign">0</property>
+                    <property name="vexpand">true</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox" id="alignment3">
+                    <property name="visible">True</property>
+                    <property name="focusable">False</property>
+                    <property name="vexpand">true</property>
+                    <child>
+                      <object class="GtkBox" id="hbox1">
+                        <property name="visible">True</property>
+                        <property name="focusable">False</property>
+                        <property name="spacing">8</property>
+                        <child>
+                          <object class="GtkEntry" id="passcode_entry1">
+                            <property name="visible">True</property>
+                            <property name="focusable">True</property>
+                            <property name="max-length">1</property>
+                            <property name="invisible-char">●</property>
+                            <property name="width-chars">1</property>
+                            <property name="xalign">0.5</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkEntry" id="passcode_entry2">
+                            <property name="visible">True</property>
+                            <property name="focusable">True</property>
+                            <property name="max-length">1</property>
+                            <property name="invisible-char">●</property>
+                            <property name="width-chars">1</property>
+                            <property name="xalign">0.5</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkEntry" id="passcode_entry3">
+                            <property name="visible">True</property>
+                            <property name="focusable">True</property>
+                            <property name="max-length">1</property>
+                            <property name="invisible-char">●</property>
+                            <property name="width-chars">1</property>
+                            <property name="xalign">0.5</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkEntry" id="passcode_entry4">
+                            <property name="visible">True</property>
+                            <property name="focusable">True</property>
+                            <property name="max-length">1</property>
+                            <property name="invisible-char">●</property>
+                            <property name="width-chars">1</property>
+                            <property name="xalign">0.5</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="pairing_status_widget">
+                    <property name="focusable">False</property>
+                    <property name="label" translatable="yes">Could not pair with this Remote</property>
+                    <property name="vexpand">true</property>
+                    <property name="visible">false</property>
+                    <attributes>
+                      <attribute name="foreground" value="#ffff00000000" />
+                    </attributes>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="finished_widget">
+            <property name="focusable">False</property>
+            <property name="vexpand">true</property>
+            <property name="visible">false</property>
+            <child>
+              <object class="GtkBox" id="finished_hbox">
+                <property name="visible">True</property>
+                <property name="focusable">False</property>
+                <property name="spacing">16</property>
+                <child>
+                  <object class="GtkLabel" id="label3">
+                    <property name="visible">True</property>
+                    <property name="focusable">False</property>
+                    <property name="label" translatable="yes">You can now control Rhythmbox through your Remote</property>
+                    <property name="hexpand">true</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="close_pairing_button">
+                    <property name="label" translatable="yes">_Close</property>
+                    <property name="visible">True</property>
+                    <property name="focusable">True</property>
+                    <property name="receives-default">True</property>
+                    <property name="use-underline">True</property>
+                    <property name="hexpand">true</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>

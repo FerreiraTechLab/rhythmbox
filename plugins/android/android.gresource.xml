@@ -3,6 +3,7 @@
 	<gresource prefix="/org/gnome/Rhythmbox/android">
 
 		<file preprocess="xml-stripblanks">android-info.ui</file>
+		<file preprocess="xml-stripblanks">android-info-gtk4.ui</file>
 		<file preprocess="xml-stripblanks">android-toolbar.ui</file>
 
 		<file>android.mpi</file>

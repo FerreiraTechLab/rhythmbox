@@ -54,6 +54,7 @@
 #include "rb-source-search-basic.h"
 #include "rb-source-toolbar.h"
 #include "rb-builder-helpers.h"
+#include "rb-tree-dnd.h"
 #include "rb-application.h"
 
 typedef struct _RhythmDBEntryType RBIRadioEntryType;
@@ -108,12 +109,16 @@ static void impl_reset_filters (RBSource *source);
 
 void rb_iradio_source_show_columns_changed_cb (GtkToggleButton *button,
 					     RBIRadioSource *source);
+#if GTK_MAJOR_VERSION >= 4
+static gboolean stations_view_drop_cb (GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, RBIRadioSource *source);
+#else
 static void stations_view_drag_data_received_cb (GtkWidget *widget,
 						 GdkDragContext *dc,
 						 gint x, gint y,
 						 GtkSelectionData *data,
 						 guint info, guint time,
 						 RBIRadioSource *source);
+#endif
 static void new_station_action_cb (GSimpleAction *, GVariant *, gpointer);
 
 static void playing_source_changed_cb (RBShellPlayer *player,
@@ -146,14 +151,21 @@ struct RBIRadioSourcePrivate
 	gboolean dispose_has_run;
 
 	GMenuModel *popup;
+#if GTK_MAJOR_VERSION >= 4
+	GtkWidget *popover;
+#endif
 };
 
 #define RB_IRADIO_SOURCE_GET_PRIVATE(o) (G_TYPE_INSTANCE_GET_PRIVATE ((o), RB_TYPE_IRADIO_SOURCE, RBIRadioSourcePrivate))
 
+#if GTK_MAJOR_VERSION >= 4
+static const char *stations_view_drop_formats[] = { "text/uri-list", "_NETSCAPE_URL" };
+#else
 static const GtkTargetEntry stations_view_drag_types[] = {
 	{  "text/uri-list", 0, 0 },
 	{  "_NETSCAPE_URL", 0, 1 },
 };
+#endif
 
 G_DEFINE_DYNAMIC_TYPE (RBIRadioSource, rb_iradio_source, RB_TYPE_STREAMING_SOURCE);
 
@@ -236,6 +248,10 @@ rb_iradio_source_dispose (GObject *object)
 	/* Make sure dispose does not run twice. */
 	source->priv->dispose_has_run = TRUE;
 
+#if GTK_MAJOR_VERSION >= 4
+	g_clear_pointer (&source->priv->popover, gtk_widget_unparent);
+#endif
+	g_clear_object (&source->priv->popup);
 	if (source->priv->player) {
 		g_object_unref (source->priv->player);
 		source->priv->player = NULL;
@@ -287,8 +303,6 @@ rb_iradio_source_constructed (GObject *object)
 		      "accel-group", &accel_group,
 #endif
 		      NULL);
-	g_object_unref (shell);
-
 	rb_display_page_set_icon_name (RB_DISPLAY_PAGE (source), "network-server-symbolic");
 
 	settings = g_settings_new ("org.gnome.rhythmbox.plugins.iradio");
@@ -298,6 +312,8 @@ rb_iradio_source_constructed (GObject *object)
 	}
 
 	_rb_add_display_page_actions (G_ACTION_MAP (g_application_get_default ()), G_OBJECT (shell), actions, G_N_ELEMENTS (actions));
+	g_object_unref (shell);
+	g_object_unref (settings);
 
 	/* set up stations view */
 	source->priv->stations = rb_entry_view_new (source->priv->db, G_OBJECT (source->priv->player),
@@ -318,6 +334,13 @@ rb_iradio_source_constructed (GObject *object)
 	 * we don't use RBEntryView's DnD support because it does too much.
 	 * we just want to be able to drop stations in to add them.
 	 */
+#if GTK_MAJOR_VERSION >= 4
+	GdkContentFormats *formats = gdk_content_formats_new (stations_view_drop_formats, G_N_ELEMENTS (stations_view_drop_formats));
+	GtkDropTargetAsync *target = gtk_drop_target_async_new (formats, GDK_ACTION_COPY);
+
+	g_signal_connect_object (target, "drop", G_CALLBACK (stations_view_drop_cb), source, 0);
+	gtk_widget_add_controller (GTK_WIDGET (source->priv->stations), GTK_EVENT_CONTROLLER (target));
+#else
 	g_signal_connect_object (source->priv->stations,
 				 "drag_data_received",
 				 G_CALLBACK (stations_view_drag_data_received_cb),
@@ -326,6 +349,7 @@ rb_iradio_source_constructed (GObject *object)
 			   GTK_DEST_DEFAULT_ALL,
 			   stations_view_drag_types, 2,
 			   GDK_ACTION_COPY | GDK_ACTION_MOVE);
+#endif
 
 	g_signal_connect_object (source->priv->stations, "show_popup",
 				 G_CALLBACK (rb_iradio_source_songs_show_popup_cb), source, 0);
@@ -334,8 +358,10 @@ rb_iradio_source_constructed (GObject *object)
 	source->priv->genres = rb_property_view_new (source->priv->db,
 						     RHYTHMDB_PROP_GENRE,
 						     _("Genre"));
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (GTK_WIDGET (source->priv->genres));
 	gtk_widget_set_no_show_all (GTK_WIDGET (source->priv->genres), TRUE);
+#endif
 	g_signal_connect_object (source->priv->genres,
 				 "property-selected",
 				 G_CALLBACK (genre_selected_cb),
@@ -345,11 +371,18 @@ rb_iradio_source_constructed (GObject *object)
 				 G_CALLBACK (genre_selection_reset_cb),
 				 source, 0);
 
-	g_object_set (source->priv->genres, "vscrollbar_policy",
-		      GTK_POLICY_AUTOMATIC, NULL);
-
+#if GTK_MAJOR_VERSION >= 4
+	gtk_paned_set_start_child (GTK_PANED (paned), GTK_WIDGET (source->priv->genres));
+	gtk_paned_set_end_child (GTK_PANED (paned), GTK_WIDGET (source->priv->stations));
+	gtk_paned_set_resize_start_child (GTK_PANED (paned), FALSE);
+	gtk_paned_set_shrink_start_child (GTK_PANED (paned), FALSE);
+	gtk_paned_set_shrink_end_child (GTK_PANED (paned), FALSE);
+	gtk_widget_set_hexpand (paned, TRUE);
+	gtk_widget_set_vexpand (paned, TRUE);
+#else
 	gtk_paned_pack1 (GTK_PANED (paned), GTK_WIDGET (source->priv->genres), FALSE, FALSE);
 	gtk_paned_pack2 (GTK_PANED (paned), GTK_WIDGET (source->priv->stations), TRUE, FALSE);
+#endif
 
 	/* set up toolbar */
 #if GTK_MAJOR_VERSION >= 4
@@ -366,7 +399,12 @@ rb_iradio_source_constructed (GObject *object)
 	gtk_grid_attach (GTK_GRID (grid), GTK_WIDGET (source->priv->toolbar), 0, 0, 1, 1);
 	gtk_grid_attach (GTK_GRID (grid), paned, 0, 1, 1, 1);
 
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_vexpand (grid, TRUE);
+	gtk_box_append (GTK_BOX (source), grid);
+#else
 	gtk_container_add (GTK_CONTAINER (source), grid);
+#endif
 
 	rb_source_bind_settings (RB_SOURCE (source),
 				 GTK_WIDGET (source->priv->stations),
@@ -374,7 +412,9 @@ rb_iradio_source_constructed (GObject *object)
 				 GTK_WIDGET (source->priv->genres),
 				 TRUE);
 
+#if GTK_MAJOR_VERSION < 4
 	gtk_widget_show_all (GTK_WIDGET (source));
+#endif
 
 	g_signal_connect_object (source->priv->player, "playing-source-changed",
 				 G_CALLBACK (playing_source_changed_cb),
@@ -634,10 +674,18 @@ impl_song_properties (RBSource *asource)
 	g_object_unref (plugin);
 
 	rb_debug ("in song properties");
-	if (dialog)
+	if (dialog) {
+#if GTK_MAJOR_VERSION >= 4
+		GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (source));
+		if (GTK_IS_WINDOW (root))
+			gtk_window_set_transient_for (GTK_WINDOW (dialog), GTK_WINDOW (root));
+		gtk_window_present (GTK_WINDOW (dialog));
+#else
 		gtk_widget_show_all (dialog);
-	else
+#endif
+	} else {
 		rb_debug ("no selection!");
+	}
 }
 
 static guint
@@ -695,7 +743,9 @@ rb_iradio_source_songs_show_popup_cb (RBEntryView *view,
 				      gboolean over_entry,
 				      RBIRadioSource *source)
 {
+#if GTK_MAJOR_VERSION < 4
 	GtkWidget *menu;
+#endif
 
 	if (over_entry == FALSE)
 		return;
@@ -712,6 +762,9 @@ rb_iradio_source_songs_show_popup_cb (RBEntryView *view,
 		g_object_unref (builder);
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	rb_widget_popup_menu (&source->priv->popover, source->priv->popup, GTK_WIDGET (view));
+#else
 	menu = gtk_menu_new_from_model (source->priv->popup);
 	gtk_menu_attach_to_widget (GTK_MENU (menu), GTK_WIDGET (source), NULL);
 	gtk_menu_popup (GTK_MENU (menu),
@@ -721,6 +774,7 @@ rb_iradio_source_songs_show_popup_cb (RBEntryView *view,
 			NULL,
 			3,
 			gtk_get_current_event_time ());
+#endif
 }
 
 static void
@@ -906,6 +960,57 @@ rb_iradio_source_add_from_playlist (RBIRadioSource *source,
 	g_free (real_uri);
 }
 
+static gboolean
+add_dropped_stations (RBIRadioSource *source, const char *text, gboolean netscape_url)
+{
+	g_auto(GStrv) uris = NULL;
+	g_autofree char *url = NULL;
+	gboolean accepted = FALSE;
+	guint i;
+
+	if (text == NULL || source->priv->dispose_has_run)
+		return FALSE;
+
+	if (netscape_url) {
+		url = g_strndup (text, strcspn (text, "\r\n"));
+		text = url;
+	}
+	uris = g_uri_list_extract_uris (text);
+	for (i = 0; uris[i] != NULL; i++) {
+		if (g_uri_peek_scheme (uris[i]) != NULL) {
+			rb_iradio_source_add_station (source, uris[i], NULL, NULL);
+			accepted = TRUE;
+		}
+	}
+	return accepted;
+}
+
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+stations_view_drop_text (const char *format, const char *text, gpointer data)
+{
+	return add_dropped_stations (RB_IRADIO_SOURCE (data), text, g_str_equal (format, "_NETSCAPE_URL"));
+}
+
+static gboolean
+stations_view_drop_cb (GtkDropTargetAsync *target, GdkDrop *drop, double x, double y, RBIRadioSource *source)
+{
+	GdkContentFormats *formats = gdk_drop_get_formats (drop);
+	guint i;
+
+	if (!(gdk_drop_get_actions (drop) & GDK_ACTION_COPY))
+		return FALSE;
+
+	for (i = 0; i < G_N_ELEMENTS (stations_view_drop_formats); i++) {
+		if (gdk_content_formats_contain_mime_type (formats, stations_view_drop_formats[i])) {
+			rb_tree_dnd_read_text (drop, stations_view_drop_formats[i], GDK_ACTION_COPY,
+					       stations_view_drop_text, g_object_ref (source), g_object_unref);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+#else
 static void
 stations_view_drag_data_received_cb (GtkWidget *widget,
 				     GdkDragContext *dc,
@@ -916,30 +1021,9 @@ stations_view_drag_data_received_cb (GtkWidget *widget,
 				     guint time,
 				     RBIRadioSource *source)
 {
-	GList *uri_list, *i;
-
-	rb_debug ("parsing uri list");
-	uri_list = rb_uri_list_parse ((char *) gtk_selection_data_get_data (selection_data));
-	if (uri_list == NULL)
-		return;
-
-	for (i = uri_list; i != NULL; i = i->next) {
-		char *uri = NULL;
-
-		uri = i->data;
-		if (uri != NULL) {
-			rb_iradio_source_add_station (source, uri, NULL, NULL);
-		}
-
-		if (info == 1) {
-			/* for _NETSCAPE_URL drags, this item is the link text */
-			i = i->next;
-		}
-	}
-
-	rb_list_deep_free (uri_list);
-	return;
+	add_dropped_stations (source, (const char *) gtk_selection_data_get_data (selection_data), info == 1);
 }
+#endif
 
 static void
 new_station_location_added (RBURIDialog    *dialog,
@@ -952,7 +1036,11 @@ new_station_location_added (RBURIDialog    *dialog,
 static void
 new_station_response_cb (GtkDialog *dialog, int response, gpointer meh)
 {
+#if GTK_MAJOR_VERSION >= 4
+	gtk_window_destroy (GTK_WINDOW (dialog));
+#else
 	gtk_widget_destroy (GTK_WIDGET (dialog));
+#endif
 }
 
 static void
@@ -971,7 +1059,14 @@ new_station_action_cb (GSimpleAction *action, GVariant *parameter, gpointer data
 				 source, 0);
 	g_signal_connect (dialog, "response", G_CALLBACK (new_station_response_cb), NULL);
 
+#if GTK_MAJOR_VERSION >= 4
+	GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (source));
+	if (GTK_IS_WINDOW (root))
+		gtk_window_set_transient_for (GTK_WINDOW (dialog), GTK_WINDOW (root));
+	gtk_window_present (GTK_WINDOW (dialog));
+#else
 	gtk_widget_show_all (dialog);
+#endif
 }
 
 static void

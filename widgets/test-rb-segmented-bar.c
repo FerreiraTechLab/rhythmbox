@@ -51,10 +51,20 @@ gboolean toggle_enabled = TRUE;
 guint64 toggle_labels_every = 2 * GB;
 guint64 toggle_reflection_every = 4 * GB;
 
-static void window_destroyed_cb (void)
+#if GTK_MAJOR_VERSION >= 4
+static gboolean
+window_closed_cb (GtkWindow *window, GMainLoop *loop)
 {
-    	gtk_main_quit ();
+	g_main_loop_quit (loop);
+	return FALSE;
 }
+#else
+static void
+window_destroyed_cb (GtkWidget *window, GMainLoop *loop)
+{
+	g_main_loop_quit (loop);
+}
+#endif
 
 static gchar *value_formatter (gdouble percent, RBSyncBarData *data)
 {
@@ -123,11 +133,18 @@ int main (int argc, char **argv)
 	GtkWidget *window;
 	RBSegmentedBar *bar;
 	RBSyncBarData *data;
+	GMainLoop *loop;
+	guint timer;
 
-	gtk_init (&argc, &argv);
-
+	loop = g_main_loop_new (NULL, FALSE);
 	data = g_new0 (RBSyncBarData, 1);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_init ();
+	window = gtk_window_new ();
+#else
+	gtk_init (&argc, &argv);
 	window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+#endif
 	bar = RB_SEGMENTED_BAR (rb_segmented_bar_new ());
 
 	if (g_strcmp0 (argv [1], "--rtl") == 0)
@@ -146,18 +163,25 @@ int main (int argc, char **argv)
 
 	rb_segmented_bar_set_value_formatter (bar, (RBSegmentedBarValueFormatter) value_formatter, data);
 
-	g_signal_connect(G_OBJECT (window), "destroy",
-			 G_CALLBACK (window_destroyed_cb), NULL);
-	g_timeout_add (50, (GSourceFunc) update_segments, data);
-
-	g_object_set (G_OBJECT (bar), "margin", 18, NULL);
-	gtk_container_add (GTK_CONTAINER (window), GTK_WIDGET (bar));
-	gtk_window_set_position (GTK_WINDOW (window), GTK_WIN_POS_CENTER);
+	timer = g_timeout_add (50, (GSourceFunc) update_segments, data);
+	g_object_set (bar, "margin-top", 18, "margin-bottom", 18, "margin-start", 18, "margin-end", 18, NULL);
 	gtk_window_set_default_size (GTK_WINDOW( window), 600, -1);
 	gtk_window_set_title (GTK_WINDOW( window), "SegmentedBar Widget Test");
+#if GTK_MAJOR_VERSION >= 4
+	g_signal_connect (window, "close-request", G_CALLBACK (window_closed_cb), loop);
+	gtk_window_set_child (GTK_WINDOW (window), GTK_WIDGET (bar));
+	gtk_window_present (GTK_WINDOW (window));
+#else
+	g_signal_connect (window, "destroy", G_CALLBACK (window_destroyed_cb), loop);
+	gtk_container_add (GTK_CONTAINER (window), GTK_WIDGET (bar));
+	gtk_window_set_position (GTK_WINDOW (window), GTK_WIN_POS_CENTER);
 	gtk_widget_show_all (GTK_WIDGET (window));
-	gtk_main ();
+#endif
+	g_main_loop_run (loop);
 
+	if (g_main_context_find_source_by_id (NULL, timer) != NULL)
+		g_source_remove (timer);
+	g_main_loop_unref (loop);
 	g_free (data);
 
 	return 0;

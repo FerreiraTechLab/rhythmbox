@@ -37,6 +37,7 @@ install_data(
 install_data(
   'audioscrobbler-preferences.ui', 'audioscrobbler-preferences-gtk4.ui',
   'audioscrobbler-profile.ui',
+  'audioscrobbler-profile-gtk4.ui',
   install_dir: audioscrobbler_plugin_data_dir)
 
 libaudioscrobbler_test = library('audioscrobbler-test',

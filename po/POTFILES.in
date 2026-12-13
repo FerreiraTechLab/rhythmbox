@@ -65,6 +65,7 @@ metadata/rb-metadata-dbus-client.c
 metadata/rb-metadata-gst.c
 plugins/android/android.plugin.desktop.in
 plugins/android/android-info.ui
+plugins/android/android-info-gtk4.ui
 plugins/android/android-toolbar.ui
 plugins/android/rb-android-plugin.c
 plugins/android/rb-android-source.c
@@ -73,6 +74,7 @@ plugins/artsearch/artsearch.py
 plugins/artsearch/lastfm.py
 plugins/artsearch/songinfo.py
 plugins/audiocd/album-info.ui
+plugins/audiocd/album-info-gtk4.ui
 plugins/audiocd/audiocd.plugin.desktop.in
 plugins/audiocd/audiocd-toolbar.ui
 plugins/audiocd/rb-audiocd-info.c
@@ -83,6 +85,7 @@ plugins/audioscrobbler/audioscrobbler.plugin.desktop.in
 plugins/audioscrobbler/audioscrobbler-preferences.ui
 plugins/audioscrobbler/audioscrobbler-preferences-gtk4.ui
 plugins/audioscrobbler/audioscrobbler-profile.ui
+plugins/audioscrobbler/audioscrobbler-profile-gtk4.ui
 plugins/audioscrobbler/rb-audioscrobbler.c
 plugins/audioscrobbler/rb-audioscrobbler-entry.c
 plugins/audioscrobbler/rb-audioscrobbler-plugin.c
@@ -102,6 +105,7 @@ plugins/context/tmpl/artist-tmpl.html
 plugins/context/tmpl/loading.html
 plugins/context/tmpl/lyrics-tmpl.html
 plugins/daap/daap.plugin.desktop.in
+plugins/daap/daap-pairing-gtk4.ui
 plugins/daap/daap-prefs.ui
 plugins/daap/daap-prefs-gtk4.ui
 plugins/daap/daap-toolbar.ui
@@ -148,6 +152,7 @@ plugins/iradio/iradio-toolbar.ui
 plugins/iradio/rb-iradio-source.c
 plugins/iradio/rb-station-properties-dialog.c
 plugins/iradio/station-properties.ui
+plugins/iradio/station-properties-gtk4.ui
 plugins/lirc/rb-lirc-plugin.c
 plugins/lirc/rblirc.plugin.desktop.in
 plugins/listenbrainz/listenbrainz.plugin.desktop.in
