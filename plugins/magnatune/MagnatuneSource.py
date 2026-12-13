@@ -36,6 +36,10 @@ import rb
 from gi.repository import RB
 from gi.repository import GObject, Gtk, Gdk, Gio, GLib
 
+GTK4 = Gtk.get_major_version() >= 4
+if GTK4:
+	from gi.repository import Graphene
+
 from TrackListHandler import TrackListHandler
 from DownloadAlbumHandler import DownloadAlbumHandler, MagnatuneDownloadError
 import MagnatuneAccount
@@ -62,9 +66,9 @@ magnatune_changes = os.path.join(magnatune_cache_dir.get_path(), 'changed.txt')
 class MagnatuneSource(RB.BrowserSource):
 	def __init__(self):
 		RB.BrowserSource.__init__(self)
-		self.hate = self
 
 		self.__popup = None
+		self.__popover = None
 		self.__settings = Gio.Settings.new("org.gnome.rhythmbox.plugins.magnatune")
 		# source state
 		self.__activated = False
@@ -100,9 +104,30 @@ class MagnatuneSource(RB.BrowserSource):
 			builder.add_from_file(rb.find_plugin_file(self.props.plugin, "magnatune-popup.ui"))
 			self.__popup = builder.get_object("magnatune-popup")
 
-		menu = Gtk.Menu.new_from_model(self.__popup)
-		menu.attach_to_widget(self, None)
-		menu.popup(None, None, None, None, 3, Gtk.get_current_event_time())
+		if GTK4:
+			view = self.get_entry_view()
+			if self.__popover is None:
+				self.__popover = Gtk.PopoverMenu.new_from_model(self.__popup)
+				self.__popover.set_parent(view)
+			native = view.get_native()
+			pointer = view.get_display().get_default_seat().get_pointer()
+			rect = Gdk.Rectangle()
+			rect.x, rect.y = view.get_width() // 2, view.get_height() // 2
+			rect.width = rect.height = 1
+			if native is not None and pointer is not None:
+				surface, x, y = pointer.get_surface_at_position()
+				if surface == native.get_surface():
+					offset_x, offset_y = native.get_surface_transform()
+					point = Graphene.Point().init(x + offset_x, y + offset_y)
+					ok, relative = native.compute_point(view, point)
+					if ok and 0 <= relative.x < view.get_width() and 0 <= relative.y < view.get_height():
+						rect.x, rect.y = int(relative.x), int(relative.y)
+			self.__popover.set_pointing_to(rect)
+			self.__popover.popup()
+		else:
+			menu = Gtk.Menu.new_from_model(self.__popup)
+			menu.attach_to_widget(self, None)
+			menu.popup(None, None, None, None, 3, Gtk.get_current_event_time())
 
 
 	def do_selected(self):
@@ -130,9 +155,15 @@ class MagnatuneSource(RB.BrowserSource):
 		return False
 
 	def do_pack_content(self, content):
-		self.__paned_box = Gtk.VBox(homogeneous=False, spacing=5)
-		self.pack_start(self.__paned_box, True, True, 0)
-		self.__paned_box.pack_start(content, True, True, 0)
+		self.__paned_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+		if GTK4:
+			content.set_vexpand(True)
+			self.__paned_box.set_vexpand(True)
+			self.append(self.__paned_box)
+			self.__paned_box.append(content)
+		else:
+			self.pack_start(self.__paned_box, True, True, 0)
+			self.__paned_box.pack_start(content, True, True, 0)
 
 
 	def do_delete_thyself(self):
@@ -148,32 +179,38 @@ class MagnatuneSource(RB.BrowserSource):
 			self.__catalogue_check.cancel()
 			self.__catalogue_check = None
 
+		if self.__popover is not None:
+			self.__popover.unparent()
+			self.__popover = None
+
 		RB.BrowserSource.do_delete_thyself(self)
 
 	#
 	# methods for use by plugin and UI
 	#
 
+	def open_url(self, url):
+		window = self.props.shell.props.window
+		parent = window if GTK4 else window.get_screen()
+		Gtk.show_uri(parent, url, Gdk.CURRENT_TIME)
+
 	def display_artist_info(self):
-		screen = self.props.shell.props.window.get_screen()
 		tracks = self.get_entry_view().get_selected_entries()
 		if len(tracks) == 0:
 			return
 
 		tr = tracks[0]
 		sku = self.__sku_dict[tr.get_string(RB.RhythmDBPropType.LOCATION)]
-		url = self.__home_dict[sku]
-		Gtk.show_uri(screen, url, Gdk.CURRENT_TIME)
+		self.open_url(self.__home_dict[sku])
 
 
 	def download_redirect(self):
-		screen = self.props.shell.props.window.get_screen()
 		tracks = self.get_entry_view().get_selected_entries()
 		if len(tracks) == 0:
 			return
 
 		url = magnatune_member_signup_uri + urllib.parse.urlencode({ 'ref': magnatune_partner_id })
-		Gtk.show_uri(screen, url, Gdk.CURRENT_TIME)
+		self.open_url(url)
 
 
 	def download_album(self):
@@ -348,13 +385,18 @@ class MagnatuneSource(RB.BrowserSource):
 
 	def __show_loading_screen(self, show):
 		if self.__info_screen is None:
-			# load the builder stuff
 			builder = Gtk.Builder()
-			builder.add_from_file(rb.find_plugin_file(self.props.plugin, "magnatune-loading.ui"))
+			filename = "magnatune-loading-gtk4.ui" if GTK4 else "magnatune-loading.ui"
+			builder.add_from_file(rb.find_plugin_file(self.props.plugin, filename))
 			self.__info_screen = builder.get_object("magnatune_loading_scrolledwindow")
-			self.pack_start(self.__info_screen, True, True, 0)
-			self.get_entry_view().set_no_show_all(True)
-			self.__info_screen.set_no_show_all(True)
+			if GTK4:
+				logo = builder.get_object("logo")
+				logo.set_from_file(rb.find_plugin_file(self.props.plugin, "magnatune_logo_color_small.png"))
+				self.append(self.__info_screen)
+			else:
+				self.pack_start(self.__info_screen, True, True, 0)
+				self.get_entry_view().set_no_show_all(True)
+				self.__info_screen.set_no_show_all(True)
 
 		self.__info_screen.set_property("visible", show)
 		self.__paned_box.set_property("visible", not show)

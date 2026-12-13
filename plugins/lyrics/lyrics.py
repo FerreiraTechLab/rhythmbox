@@ -45,6 +45,7 @@ LYRIC_TITLE_STRIP=["(live[^)]*)", "(acoustic[^)]*)", "([^)]*mix)", "([^)]*versio
 LYRIC_TITLE_REPLACE=[("/", "-"), (" & ", " and ")]
 LYRIC_ARTIST_REPLACE=[("/", "-"), (" & ", " and ")]
 STREAM_SONG_TITLE='rb:stream-song-title'
+GTK4 = Gtk.get_major_version() >= 4
 
 def create_lyrics_view():
 	tview = Gtk.TextView()
@@ -54,12 +55,17 @@ def create_lyrics_view():
 
 	tview.set_size_request (0, 0)
 	sw = Gtk.ScrolledWindow()
-	sw.add(tview)
 	sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-	sw.set_shadow_type(Gtk.ShadowType.IN)
-
-	vbox = Gtk.VBox(spacing=12)
-	vbox.pack_start(sw, True, True, 0)
+	vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+	if GTK4:
+		sw.set_child(tview)
+		sw.set_has_frame(True)
+		sw.set_vexpand(True)
+		vbox.append(sw)
+	else:
+		sw.add(tview)
+		sw.set_shadow_type(Gtk.ShadowType.IN)
+		vbox.pack_start(sw, True, True, 0)
 	
 	return (vbox, tview.get_buffer(), tview)
 
@@ -321,29 +327,38 @@ class LyricPane(object):
 		self.edit.connect('toggled', edit_callback)
 		self.discard = Gtk.Button(label=_("_Search again"), use_underline=True)
 		self.discard.connect('clicked', discard_callback)
-		self.clear = Gtk.Button.new_from_stock(Gtk.STOCK_CLEAR)
+		self.clear = Gtk.Button(label=_("_Clear"), use_underline=True) if GTK4 else Gtk.Button.new_from_stock(Gtk.STOCK_CLEAR)
 		self.clear.connect('clicked', clear_callback)
-		self.hbox = Gtk.ButtonBox(orientation=Gtk.Orientation.HORIZONTAL)
-		self.hbox.set_spacing (6)
-		self.hbox.set_layout(Gtk.ButtonBoxStyle.END)
-		self.hbox.add(self.edit)
-		self.hbox.add(self.clear)
-		self.hbox.add(self.discard)
-		self.hbox.set_child_secondary (self.clear, True)
 
 		(self.view, self.buffer, self.tview) = create_lyrics_view()
-
-		self.view.pack_start(self.hbox, False, False, 0)
 		self.view.set_spacing(6)
-		self.view.props.margin = 6
-	
-		self.view.show_all()
+		self.view.set_margin_top(6)
+		self.view.set_margin_bottom(6)
+		self.view.set_margin_start(6)
+		self.view.set_margin_end(6)
+		if GTK4:
+			buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+			spacer = Gtk.Box(hexpand=True)
+			buttons.append(self.clear)
+			buttons.append(spacer)
+			buttons.append(self.edit)
+			buttons.append(self.discard)
+			self.view.append(buttons)
+		else:
+			buttons = Gtk.ButtonBox(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+			buttons.set_layout(Gtk.ButtonBoxStyle.END)
+			buttons.add(self.edit)
+			buttons.add(self.clear)
+			buttons.add(self.discard)
+			buttons.set_child_secondary(self.clear, True)
+			self.view.pack_start(buttons, False, False, 0)
+			self.view.show_all()
 		self.page_num = song_info.append_page(_("Lyrics"), self.view)
 		self.have_lyrics = 0
 		self.visible = 0
 
 		self.entry_change_id = song_info.connect('notify::current-entry', self.entry_changed)
-		nb = self.view.get_parent()
+		nb = self.view.get_ancestor(Gtk.Notebook)
 		self.switch_page_id = nb.connect('switch-page', self.switch_page_cb)
 		
 		#self.get_lyrics()
@@ -386,31 +401,39 @@ class LyricPane(object):
 class LyricWindow (Gtk.Window):
 
 	def __init__(self, shell):
-		Gtk.Window.__init__(self)
+		Gtk.Window.__init__(self, transient_for=shell.props.window)
 		self.shell = shell
-		self.set_border_width(12)
-
-		close = Gtk.Button.new_from_stock(Gtk.STOCK_CLOSE)
-		close.connect('clicked', lambda w: self.destroy())
-	
 		(lyrics_view, buffer, tview) = create_lyrics_view()
 		self.buffer = buffer
-		bbox = Gtk.HButtonBox()
-		bbox.set_layout(Gtk.ButtonBoxStyle.END)
-		bbox.pack_start(close, True, True, 0)
-		lyrics_view.pack_start(bbox, False, False, 0)
-
+		if GTK4:
+			close = Gtk.Button(label=_("_Close"), use_underline=True, halign=Gtk.Align.END)
+			lyrics_view.set_margin_top(12)
+			lyrics_view.set_margin_bottom(12)
+			lyrics_view.set_margin_start(12)
+			lyrics_view.set_margin_end(12)
+			lyrics_view.append(close)
+			self.set_child(lyrics_view)
+		else:
+			close = Gtk.Button.new_from_stock(Gtk.STOCK_CLOSE)
+			bbox = Gtk.HButtonBox()
+			bbox.set_layout(Gtk.ButtonBoxStyle.END)
+			bbox.add(close)
+			lyrics_view.pack_start(bbox, False, False, 0)
+			self.set_border_width(12)
+			self.add(lyrics_view)
+		close.connect('clicked', lambda button: self.close())
 		sp = shell.props.shell_player
 		self.ppc_id = sp.connect('playing-song-property-changed', self.playing_property_changed)
-	
-		self.add(lyrics_view)
 		self.set_default_size(400, 300)
-		self.show_all()
 
 	def destroy(self):
-		sp = self.shell.props.shell_player
-		sp.disconnect (self.ppc_id)
+		self.disconnect_player()
 		Gtk.Window.destroy(self)
+
+	def disconnect_player(self):
+		if self.ppc_id is not None:
+			self.shell.props.shell_player.disconnect(self.ppc_id)
+			self.ppc_id = None
 
 	def playing_property_changed(self, player, uri, prop, old_val, new_val):
 		if (prop == STREAM_SONG_TITLE):
@@ -463,7 +486,7 @@ class LyricsDisplayPlugin(GObject.Object, Peas.Activatable):
 			
 		app = shell.props.application
 		app.remove_plugin_menu_item("view", "view-lyrics")
-		app.remove_action("view-lyrics")
+		shell.props.window.remove_action("view-lyrics")
 		self.action = None
 
 		sp = shell.props.shell_player
@@ -489,8 +512,12 @@ class LyricsDisplayPlugin(GObject.Object, Peas.Activatable):
 
 		if entry is not None:
 			self.window = LyricWindow(shell)
-			self.window.connect("destroy", self.window_deleted)
+			self.window.connect("close-request" if GTK4 else "delete-event", self.window_closed)
 			self.window.update_song_lyrics(entry)
+			if GTK4:
+				self.window.present()
+			else:
+				self.window.show_all()
 
 	def playing_entry_changed (self, sp, entry):
 		if entry is not None:
@@ -500,9 +527,10 @@ class LyricsDisplayPlugin(GObject.Object, Peas.Activatable):
 		else:
 			self.action.set_enabled (False)
 
-	def window_deleted (self, window):
-		print("lyrics window destroyed")
+	def window_closed(self, window, *args):
+		window.disconnect_player()
 		self.window = None
+		return False
 	
 	def create_song_info (self, shell, song_info, is_multiple):
 		if is_multiple is False:

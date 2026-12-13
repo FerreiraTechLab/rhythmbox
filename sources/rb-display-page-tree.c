@@ -834,6 +834,7 @@ impl_constructed (GObject *object)
 
 #if GTK_MAJOR_VERSION >= 4
 	scrolled = gtk_scrolled_window_new ();
+	gtk_scrolled_window_set_min_content_width (GTK_SCROLLED_WINDOW (scrolled), 220);
 #else
 	scrolled = gtk_scrolled_window_new (NULL, NULL);
 	context = gtk_widget_get_style_context (scrolled);

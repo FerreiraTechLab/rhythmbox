@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.0"/>
+  <object class="GtkScrolledWindow" id="magnatune_loading_scrolledwindow">
+    <property name="vexpand">True</property>
+    <child>
+      <object class="GtkBox">
+        <property name="orientation">vertical</property>
+        <property name="spacing">6</property>
+        <property name="margin-top">12</property>
+        <property name="margin-bottom">12</property>
+        <property name="margin-start">12</property>
+        <property name="margin-end">12</property>
+        <child>
+          <object class="GtkImage" id="logo"/>
+        </child>
+        <child>
+          <object class="GtkLabel">
+            <property name="label" translatable="yes">Magnatune online music store</property>
+            <attributes>
+              <attribute name="weight" value="bold"/>
+            </attributes>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel">
+            <property name="xalign">0</property>
+            <property name="wrap">True</property>
+            <property name="label" translatable="yes">Magnatune is an online record label that is not evil.
+</property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <child>
+              <object class="GtkLabel">
+                <property name="xalign">0</property>
+                <property name="wrap">True</property>
+                <property name="label" translatable="yes">    * Free listening of all songs</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel">
+                <property name="xalign">0</property>
+                <property name="wrap">True</property>
+                <property name="label" translatable="yes">    * Paid members get totally unlimited downloading of the entire catalog (no other service allows that)</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel">
+                <property name="xalign">0</property>
+                <property name="wrap">True</property>
+                <property name="label" translatable="yes">    * 10% of your Magnatune membership fees goes to Rhythmbox/GNOME - it's worth joining</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel">
+                <property name="xalign">0</property>
+                <property name="wrap">True</property>
+                <property name="label" translatable="yes">    * Open-Source friendly file formats: MP3s and WAVs, but also OGG and FLAC files.</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel">
+                <property name="xalign">0</property>
+                <property name="wrap">True</property>
+                <property name="label" translatable="yes">    * All albums and artists hand-picked</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel">
+            <property name="label" translatable="yes">You can find more information at </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLinkButton">
+            <property name="halign">center</property>
+            <property name="label" translatable="yes">http://www.magnatune.com/</property>
+            <property name="uri">http://www.magnatune.com/?ref=rhythmbox</property>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>

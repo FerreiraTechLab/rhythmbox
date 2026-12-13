@@ -128,6 +128,9 @@ class Magnatune(GObject.GObject, Peas.Activatable):
 
 	def do_deactivate(self):
 		shell = self.object
+		app = shell.props.application
+		app.remove_action("magnatune-album-download")
+		app.remove_action("magnatune-artist-info")
 
 		shell.props.shell_player.disconnect(self.pec_id)
 

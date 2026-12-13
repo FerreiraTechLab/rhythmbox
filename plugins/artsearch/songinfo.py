@@ -26,6 +26,8 @@
 
 from gi.repository import RB, Gtk
 
+GTK4 = Gtk.get_major_version() >= 4
+
 class AlbumArtPage(object):
 	def __init__(self, shell, song_info):
 		self.visible = False
@@ -37,34 +39,39 @@ class AlbumArtPage(object):
 		self.art_store = RB.ExtDB(name="album-art")
 		self.art_store.connect("added", self.art_added_cb)
 
-		grid = Gtk.Grid(hexpand=True, vexpand=True, margin=6, row_spacing=6)
+		grid = Gtk.Grid(hexpand=True, vexpand=True, row_spacing=6,
+				margin_top=6, margin_bottom=6, margin_start=6, margin_end=6)
 
 		self.image = RB.FadingImage(fallback="rhythmbox-missing-artwork", use_tooltip=False)
 		self.image.props.hexpand = True
 		self.image.props.vexpand = True
 		grid.attach(self.image, 0, 0, 1, 1)
 
-		buttons = Gtk.ButtonBox(orientation=Gtk.Orientation.HORIZONTAL)
-		buttons.set_spacing(6)
-		buttons.set_layout(Gtk.ButtonBoxStyle.CENTER)
+		if GTK4:
+			buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.CENTER)
+			add_button = buttons.append
+		else:
+			buttons = Gtk.ButtonBox(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+			buttons.set_layout(Gtk.ButtonBoxStyle.CENTER)
+			add_button = buttons.add
 		grid.attach(buttons, 0, 1, 1, 1)
 
 		clear = Gtk.Button(label=_("Clear"), use_underline=True)
 		clear.connect('clicked', self.clear_button_cb)
-		buttons.add(clear)
+		add_button(clear)
 
 		fetch = Gtk.Button(label=_("_Fetch"), use_underline=True)
 		fetch.connect('clicked', self.fetch_button_cb)
-		buttons.add(fetch)
+		add_button(fetch)
 
 		browse_file = Gtk.Button(label=_("_Browse"), use_underline=True)
 		browse_file.connect('clicked', self.browse_button_cb)
-		buttons.add(browse_file)
+		add_button(browse_file)
 
 		self.page_num = song_info.append_page(_("Album Art"), grid)
 
 		self.ec_id = song_info.connect("notify::current-entry", self.entry_changed_cb)
-		self.sp_id = grid.get_parent().connect("switch-page", self.switch_page_cb)
+		self.sp_id = grid.get_ancestor(Gtk.Notebook).connect("switch-page", self.switch_page_cb)
 
 	def art_update(self, key, data):
 		db = self.shell.props.db
@@ -123,17 +130,28 @@ class AlbumArtPage(object):
 			self.art_store.delete(self.art_key)
 		self.get_art(self.entry, True)
 
-	def browse_file_response_cb(self, dialog, response):
-		if response == Gtk.ResponseType.OK:
-			key = self.storage_key(self.entry)
-			self.art_store.store_uri(key, RB.ExtDBSourceType.USER_EXPLICIT, dialog.get_uri())
+	def browse_file_response_cb(self, dialog, response, entry):
+		if response == Gtk.ResponseType.ACCEPT:
+			file = dialog.get_file()
+			if file is not None:
+				key = self.storage_key(entry)
+				self.art_store.store_uri(key, RB.ExtDBSourceType.USER_EXPLICIT, file.get_uri())
 
 		dialog.destroy()
+		self.chooser = None
 
 	def browse_button_cb(self, button):
-		d = Gtk.FileChooserDialog(_("Select new artwork"), self.shell.props.window, Gtk.FileChooserAction.OPEN)
-		d.add_button(_("_Cancel"), Gtk.ResponseType.CANCEL)
-		d.add_button(_("_Select"), Gtk.ResponseType.OK)
-		d.set_default_response(Gtk.ResponseType.OK)
-		d.connect("response", self.browse_file_response_cb)
-		d.show_all()
+		parent = button.get_root() if GTK4 else button.get_toplevel()
+		if GTK4:
+			d = Gtk.FileChooserNative.new(_("Select new artwork"), parent, Gtk.FileChooserAction.OPEN,
+						      _("_Select"), _("_Cancel"))
+			d.set_modal(True)
+		else:
+			d = Gtk.FileChooserDialog(title=_("Select new artwork"), transient_for=parent,
+						  action=Gtk.FileChooserAction.OPEN, modal=True)
+			d.add_button(_("_Cancel"), Gtk.ResponseType.CANCEL)
+			d.add_button(_("_Select"), Gtk.ResponseType.ACCEPT)
+			d.set_default_response(Gtk.ResponseType.ACCEPT)
+		self.chooser = d
+		d.connect("response", self.browse_file_response_cb, self.entry)
+		d.show()

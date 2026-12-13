@@ -732,7 +732,11 @@ construct_widgets (RBShell *shell)
 		gtk_widget_show (GTK_WIDGET (shell->priv->sidebar_container));
 		shell_pack_paned (GTK_PANED (shell->priv->paned),
 				  GTK_WIDGET (shell->priv->sidebar_container),
+#if GTK_MAJOR_VERSION >= 4
+				  TRUE, FALSE, FALSE);
+#else
 				  TRUE, FALSE, TRUE);
+#endif
 		shell_pack_paned (GTK_PANED (shell->priv->paned),
 				  shell->priv->right_paned,
 				  FALSE, TRUE, TRUE);

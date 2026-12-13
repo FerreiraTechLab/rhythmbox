@@ -165,6 +165,7 @@ plugins/lyrics/lyrics-prefs-gtk4.ui
 plugins/lyrics/lyrics.py
 plugins/lyrics/LyricsSites.py
 plugins/magnatune/magnatune-loading.ui
+plugins/magnatune/magnatune-loading-gtk4.ui
 plugins/magnatune/magnatune-popup.ui
 plugins/magnatune/magnatune-toolbar.ui
 plugins/magnatune/magnatune.plugin.desktop.in

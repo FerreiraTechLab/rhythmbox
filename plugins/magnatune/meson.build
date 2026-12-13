@@ -20,6 +20,7 @@ magnatune_plugin_descriptor = custom_target('magnatune-plugin-descriptor',
 
 install_data([
   'magnatune-loading.ui',
+  'magnatune-loading-gtk4.ui',
   'magnatune-popup.ui',
   'magnatune-prefs.ui', 'magnatune-prefs-gtk4.ui',
   'magnatune-toolbar.ui',

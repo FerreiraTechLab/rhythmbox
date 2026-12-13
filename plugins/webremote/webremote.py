@@ -26,7 +26,7 @@
 
 import gi
 gi.require_version('Soup', '3.0')
-from gi.repository import GLib, GObject, Gio, Peas, Soup, Gtk
+from gi.repository import Gdk, GLib, GObject, Gio, Peas, Soup, Gtk
 from gi.repository import RB
 import rb
 
@@ -454,31 +454,43 @@ class WebRemotePlugin(GObject.Object, Peas.Activatable):
 			msg.set_status(404)
 			return
 
-		if re.match("/icon/[a-zA-Z0-9.-]+/[0-9]+", path) is None:
+		match = re.fullmatch(r"/icon/([a-zA-Z0-9.-]+)/([0-9]{1,10})", path)
+		if match is None:
 			msg.set_status(404)
 			return
 
-		bits = path.split("/")
-		iconname = bits[2]
-		iconsize = int(bits[3])
-		icon = Gtk.IconTheme.get_default().lookup_icon(iconname, iconsize, Gtk.IconLookupFlags.FORCE_SVG)
-		if icon is None:
+		iconname, size = match.groups()
+		iconsize = int(size)
+		if not 0 < iconsize <= GLib.MAXINT:
 			msg.set_status(404)
 			return
+		if Gtk.get_major_version() >= 4:
+			theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+			if not theme.has_icon(iconname):
+				msg.set_status(404)
+				return
+			icon = theme.lookup_icon(iconname, None, iconsize, 1, Gtk.TextDirection.NONE, 0)
+			file = icon.get_file()
+			if file is None:
+				msg.set_status(404)
+				return
+		else:
+			icon = Gtk.IconTheme.get_default().lookup_icon(iconname, iconsize, Gtk.IconLookupFlags.FORCE_SVG)
+			if icon is None or icon.get_filename() is None:
+				msg.set_status(404)
+				return
+			filename = icon.get_filename()
+			file = Gio.File.new_for_uri("resource://" + filename)
+			if not file.query_exists():
+				file = Gio.File.new_for_path(filename)
 
-		iconfile = icon.get_filename()
 		try:
-			res = Gio.resources_lookup_data(iconfile, 0)
-			data = res.get_data()
-			content_type = self.image_content_type(data)
-			msg.set_response(content_type, Soup.MemoryUse.COPY, data)
-			msg.set_status(200)
-		except gi.repository.GLib.GError as ge:
-			# assume we couldn't find the resource, so try it as a filename
-			self.send_file_response(msg, icon.get_filename(), self.image_content_type)
-		except Exception as e:
-			sys.excepthook(*sys.exc_info())
+			_, data, _ = file.load_contents()
+		except GLib.Error:
 			msg.set_status(500)
+			return
+		msg.set_response(self.image_content_type(data), Soup.MemoryUse.COPY, data)
+		msg.set_status(200)
 
 
 	def serve_static(self, msg, path, subdir, content_type):
