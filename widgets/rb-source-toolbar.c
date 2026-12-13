@@ -215,7 +215,17 @@ impl_constructed (GObject *object)
 	if (toolbar_menu != NULL) {
 		toolbar->priv->button_bar = rb_button_bar_new (toolbar_menu, G_OBJECT (toolbar->priv->page));
 #if GTK_MAJOR_VERSION >= 4
-		gtk_flow_box_append (GTK_FLOW_BOX (toolbar->priv->flow), toolbar->priv->button_bar);
+		{
+			/* scrolls sideways instead of setting the window's minimum width */
+			GtkWidget *scroll = gtk_scrolled_window_new ();
+
+			gtk_widget_add_css_class (scroll, "button-bar-scroll");
+			gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
+			gtk_scrolled_window_set_propagate_natural_width (GTK_SCROLLED_WINDOW (scroll), TRUE);
+			gtk_scrolled_window_set_propagate_natural_height (GTK_SCROLLED_WINDOW (scroll), TRUE);
+			gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroll), toolbar->priv->button_bar);
+			gtk_flow_box_append (GTK_FLOW_BOX (toolbar->priv->flow), scroll);
+		}
 #else
 		gtk_widget_show_all (toolbar->priv->button_bar);
 		gtk_grid_attach (GTK_GRID (toolbar), toolbar->priv->button_bar, 0, 0, 2 ,1);

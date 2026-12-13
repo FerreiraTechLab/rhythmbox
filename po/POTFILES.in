@@ -262,6 +262,7 @@ widgets/rb-fading-image.c
 widgets/rb-header.c
 widgets/rb-import-dialog.c
 widgets/rb-library-browser.c
+widgets/rb-now-playing.c
 widgets/rb-property-view.c
 widgets/rb-query-creator.c
 widgets/rb-query-creator-properties.c

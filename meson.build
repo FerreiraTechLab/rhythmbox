@@ -73,6 +73,14 @@ pango = dependency('pango', required: true)
 tdb = dependency('tdb', version: '>= 1.2.6', required: true)
 totem_plparser = dependency('totem-plparser', version: '>= 3.2.0', required: true)
 
+# libadwaita provides the adaptive (mobile) layout of the GTK 4 build
+if get_option('gtk4')
+  libadwaita = dependency('libadwaita-1', version: '>= 1.4', required: get_option('libadwaita'))
+else
+  libadwaita = dependency('', required: false)
+endif
+cdata.set('HAVE_LIBADWAITA', libadwaita.found())
+
 gudev = dependency('gudev-1.0', version: '>= 143', required: get_option('gudev'))
 if gudev.found()
   cdata.set('HAVE_GUDEV', 1)
@@ -86,7 +94,8 @@ common_deps = [
   gstreamer, gstreamer_audio, gstreamer_base, gstreamer_controller, gstreamer_plugins_base, gstreamer_pbutils, gstreamer_tag,
   json_glib, libsoup, libxml, tdb, totem_plparser,
   libpeas,
-  gudev
+  gudev,
+  libadwaita
 ]
 if not get_option('gtk4')
   common_deps += dependency('libpeas-gtk-1.0', version: '>= 0.7.3', required: true)

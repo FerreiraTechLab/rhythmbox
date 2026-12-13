@@ -73,6 +73,10 @@
 
 #include "config.h"
 
+#if defined(HAVE_LIBADWAITA)
+#include <adwaita.h>
+#endif
+
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
@@ -156,6 +160,10 @@ static void rb_entry_view_rows_reordered_cb (GtkTreeModel *model,
 					     gint *order,
 					     RBEntryView *view);
 static void rb_entry_view_sync_columns_visible (RBEntryView *view);
+#if GTK_MAJOR_VERSION >= 4 && defined(HAVE_LIBADWAITA)
+static void compact_applied_cb (AdwBreakpoint *breakpoint, RBEntryView *view);
+static void compact_unapplied_cb (AdwBreakpoint *breakpoint, RBEntryView *view);
+#endif
 static void rb_entry_view_rated_cb (RBCellRendererRating *cellrating,
 				   const char *path,
 				   double rating,
@@ -218,6 +226,7 @@ struct RBEntryViewPrivate
 	GHashTable *column_key_map;
 
 	GHashTable *propid_column_map;
+	gboolean compact;
 	GHashTable *column_sort_data_map;
 };
 
@@ -2110,7 +2119,22 @@ rb_entry_view_constructed (GObject *object)
 	view->priv->overlay = gtk_overlay_new ();
 	gtk_widget_set_vexpand (view->priv->overlay, TRUE);
 	gtk_widget_set_hexpand (view->priv->overlay, TRUE);
-#if GTK_MAJOR_VERSION >= 4
+#if GTK_MAJOR_VERSION >= 4 && defined(HAVE_LIBADWAITA)
+	{
+		/* show fewer columns when the view itself is narrow */
+		GtkWidget *bin = adw_breakpoint_bin_new ();
+		AdwBreakpoint *breakpoint = adw_breakpoint_new (adw_breakpoint_condition_parse ("max-width: 520px"));
+
+		gtk_widget_set_size_request (bin, 120, 80);
+		gtk_widget_set_vexpand (bin, TRUE);
+		gtk_widget_set_hexpand (bin, TRUE);
+		adw_breakpoint_bin_set_child (ADW_BREAKPOINT_BIN (bin), view->priv->overlay);
+		g_signal_connect_object (breakpoint, "apply", G_CALLBACK (compact_applied_cb), view, 0);
+		g_signal_connect_object (breakpoint, "unapply", G_CALLBACK (compact_unapplied_cb), view, 0);
+		adw_breakpoint_bin_add_breakpoint (ADW_BREAKPOINT_BIN (bin), breakpoint);
+		gtk_box_append (GTK_BOX (view), bin);
+	}
+#elif GTK_MAJOR_VERSION >= 4
 	gtk_box_append (GTK_BOX (view), view->priv->overlay);
 #else
 	gtk_container_add (GTK_CONTAINER (view), view->priv->overlay);
@@ -2861,7 +2885,71 @@ rb_entry_view_sync_columns_visible (RBEntryView *view)
 
 	g_hash_table_foreach (view->priv->propid_column_map, (GHFunc) set_column_visibility, visible_properties);
 	g_list_free (visible_properties);
+
+	if (view->priv->compact) {
+		GHashTableIter iter;
+		gpointer propid;
+		GtkTreeViewColumn *column;
+
+		/* narrow views only keep the essentials; the setting is left alone */
+		g_hash_table_iter_init (&iter, view->priv->propid_column_map);
+		while (g_hash_table_iter_next (&iter, &propid, (gpointer *) &column)) {
+			if (g_object_get_qdata (G_OBJECT (column), rb_entry_view_column_always_visible) == GINT_TO_POINTER (1))
+				continue;
+			gtk_tree_view_column_set_visible (column,
+							  GPOINTER_TO_INT (propid) == RHYTHMDB_PROP_ARTIST ||
+							  GPOINTER_TO_INT (propid) == RHYTHMDB_PROP_DURATION);
+		}
+	}
 }
+
+#if GTK_MAJOR_VERSION >= 4 && defined(HAVE_LIBADWAITA)
+/* taller rows in the compact layout, so they are easier to tap */
+static void
+set_rows_padding (RBEntryView *view, gboolean compact)
+{
+	GList *columns, *c;
+
+	columns = gtk_tree_view_get_columns (GTK_TREE_VIEW (view->priv->treeview));
+	for (c = columns; c != NULL; c = c->next) {
+		GList *cells, *r;
+
+		cells = gtk_cell_layout_get_cells (GTK_CELL_LAYOUT (c->data));
+		for (r = cells; r != NULL; r = r->next) {
+			GObject *cell = r->data;
+			int ypad;
+
+			if (g_object_get_data (cell, "rb-normal-ypad") == NULL) {
+				g_object_get (cell, "ypad", &ypad, NULL);
+				g_object_set_data (cell, "rb-normal-ypad", GINT_TO_POINTER (ypad + 1));
+			}
+			ypad = GPOINTER_TO_INT (g_object_get_data (cell, "rb-normal-ypad")) - 1;
+			g_object_set (cell, "ypad", compact ? MAX (ypad, 2) + 8 : ypad, NULL);
+		}
+		g_list_free (cells);
+		gtk_tree_view_column_queue_resize (c->data);
+	}
+	g_list_free (columns);
+}
+
+static void
+compact_applied_cb (AdwBreakpoint *breakpoint, RBEntryView *view)
+{
+	view->priv->compact = TRUE;
+	set_rows_padding (view, TRUE);
+	gtk_widget_add_css_class (GTK_WIDGET (view), "entry-view-compact");
+	rb_entry_view_sync_columns_visible (view);
+}
+
+static void
+compact_unapplied_cb (AdwBreakpoint *breakpoint, RBEntryView *view)
+{
+	view->priv->compact = FALSE;
+	set_rows_padding (view, FALSE);
+	gtk_widget_remove_css_class (GTK_WIDGET (view), "entry-view-compact");
+	rb_entry_view_sync_columns_visible (view);
+}
+#endif
 
 /**
  * rb_entry_view_set_state:

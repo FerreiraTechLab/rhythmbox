@@ -48,7 +48,7 @@ widgets_sources = files(
 )
 
 if get_option('gtk4')
-  widgets_sources += files('rb-album-view.c')
+  widgets_sources += files('rb-album-view.c', 'rb-now-playing.c')
 endif
 
 
@@ -57,7 +57,7 @@ widgets_c_args = [
   '-DG_LOG_DOMAIN="Rhythmbox"',
 ]
 
-widgets_dependencies = [gtk, gdk_pixbuf, cairo, pango, gstreamer_pbutils, libsoup]
+widgets_dependencies = [gtk, gdk_pixbuf, cairo, pango, gstreamer_pbutils, libsoup, libadwaita]
 
 rbwidgets_lib = static_library('rbwidgets',
   widgets_sources,

@@ -133,7 +133,10 @@ struct RBHeaderPrivate
 	GtkWidget *volume_button;
 #if GTK_MAJOR_VERSION >= 4
 	GtkWidget *transport;
+	GtkWidget *timeline;
 	GtkWidget *playback_options;
+	GtkWidget *modes;
+	gboolean compact;
 #endif
 
 	GtkWidget *scale;
@@ -545,6 +548,7 @@ rb_header_constructed (GObject *object)
 		gtk_box_append (GTK_BOX (timeline), header->priv->scale);
 		gtk_box_append (GTK_BOX (timeline), header->priv->timebutton);
 		gtk_box_append (GTK_BOX (header->priv->transport), timeline);
+		header->priv->timeline = timeline;
 		gtk_center_box_set_center_widget (GTK_CENTER_BOX (dock), header->priv->transport);
 
 		header->priv->playback_options = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
@@ -574,6 +578,44 @@ rb_header_set_playback_controls (RBHeader *header, GtkWidget *transport, GtkWidg
 {
 	gtk_box_prepend (GTK_BOX (header->priv->transport), transport);
 	gtk_box_prepend (GTK_BOX (header->priv->playback_options), modes);
+	header->priv->modes = modes;
+	rb_header_set_compact (header, header->priv->compact);
+}
+
+/**
+ * rb_header_set_compact:
+ * @header: the #RBHeader
+ * @compact: whether to use the narrow (mobile) layout
+ *
+ * In the compact layout only the track, the transport buttons and the
+ * "now playing" toggle are shown; the seek bar, playback modes and volume
+ * are left to the "now playing" page and the desktop layout.
+ */
+void
+rb_header_set_compact (RBHeader *header, gboolean compact)
+{
+	GtkWidget *child;
+
+	header->priv->compact = compact;
+
+	if (header->priv->timeline != NULL)
+		gtk_widget_set_visible (header->priv->timeline, !compact);
+	gtk_widget_set_visible (header->priv->volume_button, !compact);
+	if (header->priv->modes != NULL) {
+		for (child = gtk_widget_get_first_child (header->priv->modes);
+		     child != NULL;
+		     child = gtk_widget_get_next_sibling (child)) {
+			if (!gtk_widget_has_css_class (child, "now-playing-toggle"))
+				gtk_widget_set_visible (child, !compact);
+		}
+	}
+	gtk_label_set_max_width_chars (GTK_LABEL (header->priv->song), compact ? 14 : 28);
+	gtk_label_set_max_width_chars (GTK_LABEL (header->priv->details), compact ? 14 : 28);
+	gtk_label_set_width_chars (GTK_LABEL (header->priv->song), compact ? 4 : 12);
+	if (compact)
+		gtk_widget_add_css_class (GTK_WIDGET (header), "compact");
+	else
+		gtk_widget_remove_css_class (GTK_WIDGET (header), "compact");
 }
 #endif
 

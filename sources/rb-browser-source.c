@@ -359,15 +359,15 @@ view_mode_changed_cb (GtkToggleButton *button, GParamSpec *pspec, RBBrowserSourc
 }
 
 static GtkWidget *
-find_property_button (GtkWidget *widget, const char *property)
+find_bound_button (GtkWidget *widget, const char *key, const char *name)
 {
 	GtkWidget *child;
 
-	if (g_strcmp0 (g_object_get_data (G_OBJECT (widget), "rb-property-bind"), property) == 0)
+	if (g_strcmp0 (g_object_get_data (G_OBJECT (widget), key), name) == 0)
 		return widget;
 
 	for (child = gtk_widget_get_first_child (widget); child != NULL; child = gtk_widget_get_next_sibling (child)) {
-		GtkWidget *found = find_property_button (child, property);
+		GtkWidget *found = find_bound_button (child, key, name);
 		if (found != NULL)
 			return found;
 	}
@@ -411,8 +411,16 @@ create_view_switcher (RBBrowserSource *source)
 	}
 	g_clear_pointer (&schema, g_settings_schema_unref);
 
-	/* the artist/album browser is only part of the song list */
-	browse_button = find_property_button (GTK_WIDGET (source->priv->toolbar), "show-browser");
+	/* the artist/album browser and its filters are only part of the song list;
+	 * the album grid has its own back button instead.
+	 */
+	browse_button = find_bound_button (GTK_WIDGET (source->priv->toolbar), "rb-property-bind", "show-browser");
+	if (browse_button != NULL) {
+		g_object_bind_property (source->priv->grid_button, "active",
+					browse_button, "visible",
+					G_BINDING_INVERT_BOOLEAN | G_BINDING_SYNC_CREATE);
+	}
+	browse_button = find_bound_button (GTK_WIDGET (source->priv->toolbar), "rb-signal-bind", "reset-filters");
 	if (browse_button != NULL) {
 		g_object_bind_property (source->priv->grid_button, "active",
 					browse_button, "visible",

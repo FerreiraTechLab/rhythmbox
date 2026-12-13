@@ -28,6 +28,10 @@
 
 #include <config.h>
 
+#ifdef HAVE_LIBADWAITA
+#include <adwaita.h>
+#endif
+
 #include <glib/gi18n.h>
 
 #include <shell/rb-application.h>
@@ -330,6 +334,9 @@ impl_startup (GApplication *app)
 	};
 
 	(* G_APPLICATION_CLASS (rb_application_parent_class)->startup) (app);
+#ifdef HAVE_LIBADWAITA
+	adw_init ();
+#endif
 	
 	rb_stock_icons_init ();
 

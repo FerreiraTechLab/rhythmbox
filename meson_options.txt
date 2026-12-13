@@ -1,5 +1,7 @@
 option('gtk4', type: 'boolean', value: false,
        description: 'Build the GTK 4 version of Rhythmbox')
+option('libadwaita', type: 'feature', value: 'auto',
+       description: 'Use libadwaita for the adaptive layout of the GTK 4 version')
 option('context', type: 'feature', value: 'disabled',
        description: 'Enable the WebKitGTK context pane plugin')
 option('brasero', type: 'feature', value: 'auto',

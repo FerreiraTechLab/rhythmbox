@@ -302,3 +302,198 @@ button.album-play:hover {
 .album-track-subtitle {
 	font-size: 0.9em;
 }
+
+/* now playing page */
+
+.rhythmbox-window .now-playing {
+	background-color: @theme_base_color;
+	border: 1px solid alpha(@theme_fg_color, 0.12);
+	border-radius: 16px;
+	padding: 28px 24px 20px 36px;
+}
+
+.now-playing-cover {
+	background-color: alpha(@theme_fg_color, 0.08);
+	border-radius: 14px;
+	box-shadow: 0 10px 30px alpha(black, 0.30);
+}
+
+.now-playing-title {
+	font-size: 1.6em;
+	font-weight: 800;
+}
+
+.now-playing-subtitle {
+	font-size: 1.1em;
+}
+
+.now-playing-heading {
+	font-size: 1.25em;
+	font-weight: 800;
+}
+
+.now-playing-tracks,
+.now-playing-scroll,
+.now-playing-scroll > viewport {
+	background: transparent;
+}
+
+.now-playing-tracks > row.now-playing-track {
+	border-radius: 10px;
+	margin: 1px 0;
+	padding: 6px 10px;
+}
+
+.now-playing-tracks > row.now-playing-track:hover {
+	background-color: alpha(@theme_fg_color, 0.06);
+}
+
+.now-playing-tracks > row.now-playing-track.playing {
+	background-color: alpha(@theme_fg_color, 0.12);
+}
+
+.now-playing-track-title {
+	font-weight: 600;
+}
+
+.now-playing-indicator {
+	background-color: alpha(black, 0.55);
+	border-radius: 10px;
+	color: white;
+}
+
+/* album tiles are sized here so the compact layout can shrink them */
+
+.album-tile-cover {
+	min-height: 168px;
+	min-width: 168px;
+}
+
+.album-tile-cover > image.album-cover-art {
+	-gtk-icon-size: 168px;
+}
+
+.album-tile-cover > image.album-cover-placeholder {
+	-gtk-icon-size: 56px;
+}
+
+/* adaptive (narrow / mobile) layout, applied by libadwaita breakpoints */
+
+.album-view.compact .album-tile-cover {
+	min-height: 132px;
+	min-width: 132px;
+}
+
+.album-view.compact .album-tile-cover > image.album-cover-art {
+	-gtk-icon-size: 132px;
+}
+
+.album-view.compact .album-grid > child {
+	padding: 6px 6px 8px;
+}
+
+.album-view.compact .album-page-body {
+	padding: 0 6px;
+}
+
+.rhythmbox-window .now-playing.compact {
+	padding: 16px 14px 12px;
+}
+
+.now-playing.compact .now-playing-title {
+	font-size: 1.3em;
+}
+
+/* playback controls inside the now playing page (compact layout only) */
+
+.now-playing-controls {
+	margin-top: 10px;
+}
+
+.now-playing-controls button {
+	min-height: 44px;
+	min-width: 44px;
+}
+
+.now-playing-controls button.now-playing-play {
+	min-height: 60px;
+	min-width: 60px;
+	padding: 0;
+	background: @theme_selected_bg_color;
+	color: @theme_selected_fg_color;
+	border-color: transparent;
+	-gtk-icon-size: 26px;
+}
+
+.now-playing-controls button.now-playing-play:hover {
+	background: mix(@theme_selected_bg_color, @theme_selected_fg_color, 0.12);
+}
+
+.now-playing-controls button:checked {
+	color: @theme_selected_bg_color;
+	background: alpha(@theme_selected_bg_color, 0.20);
+}
+
+.now-playing-controls .numeric {
+	font-size: 0.85em;
+	min-width: 36px;
+}
+
+/* bigger touch targets in the narrow (mobile) layout */
+
+.rhythmbox-window.narrow button {
+	min-height: 40px;
+	min-width: 40px;
+}
+
+.rhythmbox-window.narrow .now-playing-tracks > row.now-playing-track,
+.rhythmbox-window.narrow .album-tracks > row {
+	padding-top: 10px;
+	padding-bottom: 10px;
+}
+
+.rhythmbox-window.narrow .navigation-pane row {
+	min-height: 44px;
+}
+
+
+/* the sidebar split view replaces the paned when libadwaita is used */
+
+.rhythmbox-window .sidebar-split-view > widget.sidebar-pane {
+	background: none;
+	border: 0;
+	box-shadow: none;
+	margin-right: 10px;
+}
+
+.rhythmbox-window.narrow .sidebar-split-view > widget.sidebar-pane {
+	margin-right: 0;
+}
+
+.rhythmbox-window.narrow .navigation-pane {
+	box-shadow: 0 8px 28px alpha(black, 0.35);
+}
+
+.rhythmbox-window.narrow .content-pane {
+	padding: 4px;
+}
+
+.rhythmbox-window.narrow .player-dock {
+	padding: 8px 10px;
+}
+
+.rhythmbox-window.narrow .page-title {
+	font-size: 1.3em;
+	padding: 4px 6px;
+}
+
+/* AdwOverlaySplitView names its own content wrapper "content-pane";
+ * only our inner pane should get the rounded frame.
+ */
+.rhythmbox-window .sidebar-split-view > widget.content-pane {
+	background: none;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	padding: 0;
+}

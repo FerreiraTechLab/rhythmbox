@@ -221,7 +221,8 @@ append_menu (RBButtonBar *bar, GMenuModel *menu, gboolean need_separator)
 						g_object_set_data (G_OBJECT (button), "rb-signal-bind-id", GUINT_TO_POINTER (signal_id));
 						g_signal_connect (button, "clicked", G_CALLBACK (signal_button_clicked_cb), bar);
 					}
-					g_free (str);
+					/* lets the owner find the button for a signal */
+					g_object_set_data_full (G_OBJECT (button), "rb-signal-bind", str, g_free);
 					break;
 				}
 			}

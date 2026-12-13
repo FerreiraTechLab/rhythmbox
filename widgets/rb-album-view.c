@@ -14,11 +14,13 @@
 #include <glib/gi18n.h>
 
 #include "rb-album-view.h"
+#ifdef HAVE_LIBADWAITA
+#include <adwaita.h>
+#endif
 #include "rb-ext-db.h"
 #include "rb-util.h"
 #include "rb-debug.h"
 
-#define TILE_SIZE 168
 #define DETAIL_SIZE 240
 #define ART_SIZE 400
 
@@ -138,21 +140,28 @@ texture_from_pixbuf (GdkPixbuf *pixbuf)
 	return texture;
 }
 
+/* crops the art to a centered square and scales it to exactly size x size,
+ * so covers always fill their frame whatever the source dimensions.
+ */
 static GdkPixbuf *
-scale_art (GdkPixbuf *pixbuf)
+scale_art (GdkPixbuf *pixbuf, int size)
 {
 	int width = gdk_pixbuf_get_width (pixbuf);
 	int height = gdk_pixbuf_get_height (pixbuf);
-	double scale;
+	int side = MIN (width, height);
+	GdkPixbuf *square;
+	GdkPixbuf *scaled;
 
-	if (width <= ART_SIZE && height <= ART_SIZE)
-		return g_object_ref (pixbuf);
+	if (side <= 0)
+		return NULL;
 
-	scale = (double) ART_SIZE / MAX (width, height);
-	return gdk_pixbuf_scale_simple (pixbuf,
-					MAX (1, (int) (width * scale)),
-					MAX (1, (int) (height * scale)),
-					GDK_INTERP_BILINEAR);
+	square = gdk_pixbuf_new_subpixbuf (pixbuf, (width - side) / 2, (height - side) / 2, side, side);
+	if (side == size)
+		return square;
+
+	scaled = gdk_pixbuf_scale_simple (square, size, size, GDK_INTERP_BILINEAR);
+	g_object_unref (square);
+	return scaled;
 }
 
 static void
@@ -186,28 +195,55 @@ compute_color (GdkPixbuf *pixbuf, GdkRGBA *color)
 	color->alpha = 1.0;
 }
 
+/**
+ * rb_album_art_load:
+ * @filename: (nullable): the art file, as returned by #RBExtDB
+ * @data: (nullable): the art data, as returned by #RBExtDB
+ * @size: the largest width or height to load
+ * @color: (out) (optional): the average color of the art
+ *
+ * Loads album art as a texture no larger than @size.
+ *
+ * Return value: (transfer full) (nullable): the texture, or %NULL
+ */
+GdkTexture *
+rb_album_art_load (const char *filename, GValue *data, int size, GdkRGBA *color)
+{
+	GdkPixbuf *scaled = NULL;
+	GdkTexture *texture;
+
+	if (data != NULL && G_VALUE_HOLDS (data, GDK_TYPE_PIXBUF) && g_value_get_object (data) != NULL) {
+		scaled = scale_art (GDK_PIXBUF (g_value_get_object (data)), size);
+	} else if (filename != NULL) {
+		GdkPixbuf *loaded = gdk_pixbuf_new_from_file (filename, NULL);
+
+		if (loaded != NULL) {
+			scaled = scale_art (loaded, size);
+			g_object_unref (loaded);
+		}
+	}
+
+	if (scaled == NULL)
+		return NULL;
+
+	texture = texture_from_pixbuf (scaled);
+	if (color != NULL)
+		compute_color (scaled, color);
+	g_object_unref (scaled);
+	return texture;
+}
+
 static void
 album_item_set_art (RBAlbumItem *item, const char *filename, GValue *data)
 {
-	GdkPixbuf *scaled = NULL;
+	GdkTexture *texture = rb_album_art_load (filename, data, ART_SIZE, &item->color);
 
-	if (data != NULL && G_VALUE_HOLDS (data, GDK_TYPE_PIXBUF) && g_value_get_object (data) != NULL) {
-		scaled = scale_art (GDK_PIXBUF (g_value_get_object (data)));
-	} else if (filename != NULL) {
-		scaled = gdk_pixbuf_new_from_file_at_scale (filename, ART_SIZE, ART_SIZE, TRUE, NULL);
-	}
-
-	if (scaled == NULL && item->texture == NULL)
+	if (texture == NULL && item->texture == NULL)
 		return;
 
 	g_clear_object (&item->texture);
-	item->has_color = FALSE;
-	if (scaled != NULL) {
-		item->texture = texture_from_pixbuf (scaled);
-		compute_color (scaled, &item->color);
-		item->has_color = TRUE;
-		g_object_unref (scaled);
-	}
+	item->texture = texture;
+	item->has_color = (texture != NULL);
 
 	g_object_notify_by_pspec (G_OBJECT (item), item_props[ITEM_PROP_TEXTURE]);
 }
@@ -220,8 +256,16 @@ art_request_cb (RBExtDBKey *key, RBExtDBKey *store_key, const char *filename, GV
 
 /* cover widget: an image clipped to rounded corners, with a placeholder icon */
 
-static GtkWidget *
-cover_new (int size)
+/**
+ * rb_album_cover_new:
+ * @size: the width and height of the cover
+ *
+ * Creates a square, rounded album cover with a placeholder icon.
+ *
+ * Return value: (transfer floating): the cover widget
+ */
+GtkWidget *
+rb_album_cover_new (int size)
 {
 	GtkWidget *frame = gtk_overlay_new ();
 	GtkWidget *image = gtk_image_new ();
@@ -229,14 +273,18 @@ cover_new (int size)
 
 	gtk_widget_add_css_class (frame, "album-cover");
 	gtk_widget_set_overflow (frame, GTK_OVERFLOW_HIDDEN);
-	gtk_widget_set_size_request (frame, size, size);
 	gtk_widget_set_halign (frame, GTK_ALIGN_CENTER);
 	gtk_widget_set_valign (frame, GTK_ALIGN_START);
 
-	gtk_image_set_pixel_size (GTK_IMAGE (image), size);
+	/* a size of 0 leaves the size to CSS (min-width/min-height and -gtk-icon-size) */
+	if (size > 0) {
+		gtk_widget_set_size_request (frame, size, size);
+		gtk_image_set_pixel_size (GTK_IMAGE (image), size);
+		gtk_image_set_pixel_size (GTK_IMAGE (icon), size / 3);
+	}
+	gtk_widget_add_css_class (image, "album-cover-art");
 	gtk_overlay_set_child (GTK_OVERLAY (frame), image);
 
-	gtk_image_set_pixel_size (GTK_IMAGE (icon), size / 3);
 	gtk_widget_add_css_class (icon, "album-cover-placeholder");
 	gtk_widget_set_halign (icon, GTK_ALIGN_CENTER);
 	gtk_widget_set_valign (icon, GTK_ALIGN_CENTER);
@@ -247,8 +295,13 @@ cover_new (int size)
 	return frame;
 }
 
-static void
-cover_set_texture (GtkWidget *cover, GdkTexture *texture)
+/**
+ * rb_album_cover_set_texture:
+ * @cover: a cover from rb_album_cover_new()
+ * @texture: (nullable): the art to show, or %NULL for the placeholder
+ */
+void
+rb_album_cover_set_texture (GtkWidget *cover, GdkTexture *texture)
 {
 	GtkWidget *image = g_object_get_data (G_OBJECT (cover), "rb-cover-image");
 	GtkWidget *icon = g_object_get_data (G_OBJECT (cover), "rb-cover-icon");
@@ -291,6 +344,9 @@ struct _RBAlbumView
 	GtkWidget *play_button;
 	GtkWidget *tracks;
 	GtkWidget *tracks_scroll;
+	GtkWidget *body;
+	GtkWidget *info_scroll;
+	GtkWidget *page_scroll;
 
 	GtkCssProvider *css;
 	char *css_class;
@@ -353,18 +409,20 @@ art_added_cb (RBExtDB *store, RBExtDBKey *key, const char *filename, GValue *dat
 static void
 tile_texture_cb (RBAlbumItem *item, GParamSpec *pspec, GtkWidget *cover)
 {
-	cover_set_texture (cover, item->texture);
+	rb_album_cover_set_texture (cover, item->texture);
 }
 
 static void
 grid_setup_cb (GtkSignalListItemFactory *factory, GtkListItem *list_item, RBAlbumView *view)
 {
 	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 2);
-	GtkWidget *cover = cover_new (TILE_SIZE);
+	/* sized by CSS, so the compact layout can use smaller tiles */
+	GtkWidget *cover = rb_album_cover_new (0);
 	GtkWidget *title = gtk_label_new (NULL);
 	GtkWidget *subtitle = gtk_label_new (NULL);
 
 	gtk_widget_add_css_class (box, "album-tile");
+	gtk_widget_add_css_class (cover, "album-tile-cover");
 	gtk_widget_set_halign (box, GTK_ALIGN_CENTER);
 	gtk_widget_set_valign (box, GTK_ALIGN_START);
 	gtk_widget_set_margin_bottom (cover, 6);
@@ -411,7 +469,7 @@ grid_bind_cb (GtkSignalListItemFactory *factory, GtkListItem *list_item, RBAlbum
 	g_free (tooltip);
 	g_free (subtitle);
 
-	cover_set_texture (cover, item->texture);
+	rb_album_cover_set_texture (cover, item->texture);
 	id = g_signal_connect (item, "notify::texture", G_CALLBACK (tile_texture_cb), cover);
 	g_object_set_data (G_OBJECT (list_item), "rb-texture-handler", GSIZE_TO_POINTER (id));
 
@@ -819,7 +877,7 @@ update_colors (RBAlbumView *view)
 static void
 detail_texture_cb (RBAlbumItem *item, GParamSpec *pspec, RBAlbumView *view)
 {
-	cover_set_texture (view->detail_cover, item->texture);
+	rb_album_cover_set_texture (view->detail_cover, item->texture);
 	update_colors (view);
 }
 
@@ -869,7 +927,7 @@ update_detail (RBAlbumView *view)
 		gtk_label_set_text (GTK_LABEL (view->detail_count), "");
 	}
 
-	cover_set_texture (view->detail_cover, item ? item->texture : NULL);
+	rb_album_cover_set_texture (view->detail_cover, item ? item->texture : NULL);
 	update_colors (view);
 	rebuild_tracks (view);
 }
@@ -983,7 +1041,15 @@ build_detail_page (RBAlbumView *view)
 	body = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 28);
 	gtk_widget_set_vexpand (body, TRUE);
 	gtk_widget_add_css_class (body, "album-page-body");
-	gtk_box_append (GTK_BOX (view->detail), body);
+	view->body = body;
+
+	/* only scrolls in the compact layout, where the columns are stacked */
+	view->page_scroll = gtk_scrolled_window_new ();
+	gtk_widget_add_css_class (view->page_scroll, "album-page-scroll");
+	gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (view->page_scroll), GTK_POLICY_NEVER, GTK_POLICY_NEVER);
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (view->page_scroll), body);
+	gtk_widget_set_vexpand (view->page_scroll, TRUE);
+	gtk_box_append (GTK_BOX (view->detail), view->page_scroll);
 
 	info = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
 	gtk_widget_add_css_class (info, "album-info");
@@ -997,8 +1063,9 @@ build_detail_page (RBAlbumView *view)
 	gtk_scrolled_window_set_propagate_natural_width (GTK_SCROLLED_WINDOW (info_scroll), TRUE);
 	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (info_scroll), info);
 	gtk_box_append (GTK_BOX (body), info_scroll);
+	view->info_scroll = info_scroll;
 
-	view->detail_cover = cover_new (DETAIL_SIZE);
+	view->detail_cover = rb_album_cover_new (DETAIL_SIZE);
 	gtk_widget_add_css_class (view->detail_cover, "album-cover-large");
 	gtk_widget_set_margin_bottom (view->detail_cover, 14);
 	gtk_box_append (GTK_BOX (info), view->detail_cover);
@@ -1039,7 +1106,7 @@ build_detail_page (RBAlbumView *view)
 	view->tracks = gtk_list_box_new ();
 	gtk_widget_add_css_class (view->tracks, "album-tracks");
 	gtk_list_box_set_selection_mode (GTK_LIST_BOX (view->tracks), GTK_SELECTION_NONE);
-	gtk_list_box_set_activate_on_single_click (GTK_LIST_BOX (view->tracks), FALSE);
+	gtk_list_box_set_activate_on_single_click (GTK_LIST_BOX (view->tracks), TRUE);
 	g_signal_connect (view->tracks, "row-activated", G_CALLBACK (track_activated_cb), view);
 
 	view->tracks_scroll = gtk_scrolled_window_new ();
@@ -1052,6 +1119,60 @@ build_detail_page (RBAlbumView *view)
 
 	return view->detail;
 }
+
+#ifdef HAVE_LIBADWAITA
+static void
+compact_applied_cb (AdwBreakpoint *breakpoint, RBAlbumView *view)
+{
+	gtk_widget_add_css_class (GTK_WIDGET (view), "compact");
+}
+
+static void
+compact_unapplied_cb (AdwBreakpoint *breakpoint, RBAlbumView *view)
+{
+	gtk_widget_remove_css_class (GTK_WIDGET (view), "compact");
+}
+
+static void
+add_setter (AdwBreakpoint *breakpoint, gpointer object, const char *property, GType type, ...)
+{
+	GValue value = G_VALUE_INIT;
+	va_list args;
+
+	va_start (args, type);
+	g_value_init (&value, type);
+	if (type == G_TYPE_BOOLEAN)
+		g_value_set_boolean (&value, va_arg (args, gboolean));
+	else
+		g_value_set_enum (&value, va_arg (args, int));
+	va_end (args);
+
+	adw_breakpoint_add_setter (breakpoint, G_OBJECT (object), property, &value);
+	g_value_unset (&value);
+}
+
+/* stacks the album page columns and shrinks the grid tiles when the view is narrow */
+static void
+setup_compact_layout (RBAlbumView *view)
+{
+	GtkWidget *bin = adw_breakpoint_bin_new ();
+	AdwBreakpoint *breakpoint;
+
+	gtk_widget_set_size_request (bin, 280, 240);
+	gtk_widget_set_vexpand (bin, TRUE);
+	adw_breakpoint_bin_set_child (ADW_BREAKPOINT_BIN (bin), view->stack);
+	gtk_box_append (GTK_BOX (view), bin);
+
+	breakpoint = adw_breakpoint_new (adw_breakpoint_condition_parse ("max-width: 600px"));
+	add_setter (breakpoint, view->body, "orientation", GTK_TYPE_ORIENTATION, GTK_ORIENTATION_VERTICAL);
+	add_setter (breakpoint, view->page_scroll, "vscrollbar-policy", GTK_TYPE_POLICY_TYPE, GTK_POLICY_AUTOMATIC);
+	add_setter (breakpoint, view->info_scroll, "vscrollbar-policy", GTK_TYPE_POLICY_TYPE, GTK_POLICY_NEVER);
+	add_setter (breakpoint, view->tracks_scroll, "vscrollbar-policy", GTK_TYPE_POLICY_TYPE, GTK_POLICY_NEVER);
+	g_signal_connect_object (breakpoint, "apply", G_CALLBACK (compact_applied_cb), view, 0);
+	g_signal_connect_object (breakpoint, "unapply", G_CALLBACK (compact_unapplied_cb), view, 0);
+	adw_breakpoint_bin_add_breakpoint (ADW_BREAKPOINT_BIN (bin), breakpoint);
+}
+#endif
 
 static void
 rb_album_view_dispose (GObject *object)
@@ -1154,7 +1275,11 @@ rb_album_view_init (RBAlbumView *view)
 	gtk_widget_set_vexpand (view->stack, TRUE);
 	gtk_stack_add_named (GTK_STACK (view->stack), build_grid_page (view), "grid");
 	gtk_stack_add_named (GTK_STACK (view->stack), build_detail_page (view), "album");
+#ifdef HAVE_LIBADWAITA
+	setup_compact_layout (view);
+#else
 	gtk_box_append (GTK_BOX (view), view->stack);
+#endif
 
 	view->css = gtk_css_provider_new ();
 	gtk_style_context_add_provider_for_display (gdk_display_get_default (),

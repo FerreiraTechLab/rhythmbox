@@ -23,6 +23,10 @@ void		rb_album_view_show_album	(RBAlbumView *view, const char *album);
 void		rb_album_view_show_grid		(RBAlbumView *view);
 const char *	rb_album_view_get_album		(RBAlbumView *view);
 
+GtkWidget *	rb_album_cover_new		(int size);
+void		rb_album_cover_set_texture	(GtkWidget *cover, GdkTexture *texture);
+GdkTexture *	rb_album_art_load		(const char *filename, GValue *data, int size, GdkRGBA *color);
+
 G_END_DECLS
 
 #endif /* RB_ALBUM_VIEW_H */

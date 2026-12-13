@@ -97,6 +97,13 @@
 #include "rb-song-info.h"
 #include "rb-missing-plugins.h"
 #include "rb-header.h"
+#if GTK_MAJOR_VERSION >= 4
+#include "rb-now-playing.h"
+#endif
+#if GTK_MAJOR_VERSION >= 4 && defined(HAVE_LIBADWAITA)
+#include <adwaita.h>
+#define RB_ADAPTIVE_LAYOUT 1
+#endif
 #include "rb-podcast-manager.h"
 #include "rb-podcast-main-source.h"
 #include "rb-podcast-entry-types.h"
@@ -265,8 +272,15 @@ struct _RBShellPrivate
 	GtkWidget *queue_sidebar;
 	GtkWidget *menu_button;
 	GtkWidget *play_button;
+	GtkWidget *previous_button;
 #if GTK_MAJOR_VERSION >= 4
 	GtkWidget *page_title;
+	GtkWidget *main_stack;
+	GtkWidget *now_playing;
+	GtkWidget *now_playing_button;
+	GtkWidget *breakpoint_bin;
+	GtkWidget *window_title;
+	gboolean narrow;
 #endif
 
 	GtkBox *sidebar_container;
@@ -558,7 +572,9 @@ static void
 construct_widgets (RBShell *shell)
 {
 	GtkWindow *win;
+#ifndef RB_ADAPTIVE_LAYOUT
 	GtkStyleContext *context;
+#endif
 
 	rb_profile_start ("constructing widgets");
 
@@ -692,9 +708,17 @@ construct_widgets (RBShell *shell)
 #endif
 
 	/* set up sidebars */
+#ifdef RB_ADAPTIVE_LAYOUT
+	/* collapses into an overlay sidebar on narrow (mobile) windows */
+	shell->priv->paned = adw_overlay_split_view_new ();
+	adw_overlay_split_view_set_min_sidebar_width (ADW_OVERLAY_SPLIT_VIEW (shell->priv->paned), 200);
+	adw_overlay_split_view_set_max_sidebar_width (ADW_OVERLAY_SPLIT_VIEW (shell->priv->paned), 260);
+	gtk_widget_add_css_class (shell->priv->paned, "sidebar-split-view");
+#else
 	shell->priv->paned = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
 	context = gtk_widget_get_style_context (shell->priv->paned);
 	gtk_style_context_add_class (context, "sidebar-paned");
+#endif
 	shell->priv->right_paned = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
 	gtk_widget_show (shell->priv->right_paned);
 #if GTK_MAJOR_VERSION >= 4
@@ -750,6 +774,12 @@ construct_widgets (RBShell *shell)
 				    shell->priv->queue_paned,
 				    TRUE, TRUE);
 		gtk_widget_show (GTK_WIDGET (shell->priv->sidebar_container));
+#ifdef RB_ADAPTIVE_LAYOUT
+		adw_overlay_split_view_set_sidebar (ADW_OVERLAY_SPLIT_VIEW (shell->priv->paned),
+						    GTK_WIDGET (shell->priv->sidebar_container));
+		adw_overlay_split_view_set_content (ADW_OVERLAY_SPLIT_VIEW (shell->priv->paned),
+						    shell->priv->right_paned);
+#else
 		shell_pack_paned (GTK_PANED (shell->priv->paned),
 				  GTK_WIDGET (shell->priv->sidebar_container),
 #if GTK_MAJOR_VERSION >= 4
@@ -760,6 +790,7 @@ construct_widgets (RBShell *shell)
 		shell_pack_paned (GTK_PANED (shell->priv->paned),
 				  shell->priv->right_paned,
 				  FALSE, TRUE, TRUE);
+#endif
 		gtk_widget_show (vbox2);
 	}
 
@@ -777,7 +808,19 @@ construct_widgets (RBShell *shell)
 
 	shell_pack_box (GTK_BOX (shell->priv->main_vbox), GTK_WIDGET (shell->priv->top_container), FALSE, TRUE);
 	gtk_widget_show (GTK_WIDGET (shell->priv->top_container));
+#if GTK_MAJOR_VERSION >= 4
+	/* the library and the full-window "now playing" page share the space above the player */
+	shell->priv->main_stack = gtk_stack_new ();
+	gtk_stack_set_transition_type (GTK_STACK (shell->priv->main_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+	gtk_stack_set_vhomogeneous (GTK_STACK (shell->priv->main_stack), FALSE);
+	gtk_widget_set_vexpand (shell->priv->main_stack, TRUE);
+	gtk_stack_add_named (GTK_STACK (shell->priv->main_stack), shell->priv->paned, "library");
+	shell->priv->now_playing = GTK_WIDGET (rb_now_playing_new (shell->priv->db, shell->priv->player_shell));
+	gtk_stack_add_named (GTK_STACK (shell->priv->main_stack), shell->priv->now_playing, "now-playing");
+	shell_pack_box (GTK_BOX (shell->priv->main_vbox), shell->priv->main_stack, TRUE, TRUE);
+#else
 	shell_pack_box (GTK_BOX (shell->priv->main_vbox), shell->priv->paned, TRUE, TRUE);
+#endif
 	gtk_widget_show (shell->priv->main_vbox);
 
 #if GTK_MAJOR_VERSION >= 4
@@ -785,9 +828,17 @@ construct_widgets (RBShell *shell)
 	gtk_widget_set_margin_end (shell->priv->main_vbox, 14);
 	gtk_widget_set_margin_top (shell->priv->main_vbox, 6);
 	gtk_widget_set_margin_bottom (shell->priv->main_vbox, 14);
-	gtk_widget_set_margin_bottom (shell->priv->paned, 12);
+	gtk_widget_set_margin_bottom (shell->priv->main_stack, 12);
+#ifdef RB_ADAPTIVE_LAYOUT
+	/* applies the narrow layout breakpoints, see construct_load_ui */
+	shell->priv->breakpoint_bin = adw_breakpoint_bin_new ();
+	gtk_widget_set_size_request (shell->priv->breakpoint_bin, 360, 420);
+	adw_breakpoint_bin_set_child (ADW_BREAKPOINT_BIN (shell->priv->breakpoint_bin), shell->priv->main_vbox);
+	gtk_window_set_child (win, shell->priv->breakpoint_bin);
+#else
 	gtk_window_set_child (win, shell->priv->main_vbox);
 	g_signal_connect_object (shell->priv->paned, "notify::position", G_CALLBACK (paned_position_changed_cb), shell, 0);
+#endif
 #else
 	gtk_container_add (GTK_CONTAINER (win), shell->priv->main_vbox);
 #endif
@@ -829,7 +880,63 @@ construct_sources (RBShell *shell)
 	rb_profile_end ("constructing sources");
 }
 
+#ifdef RB_ADAPTIVE_LAYOUT
+static void
+narrow_layout_applied_cb (AdwBreakpoint *breakpoint, RBShell *shell)
+{
+	gtk_widget_add_css_class (shell->priv->window, "narrow");
+	rb_header_set_compact (shell->priv->header, TRUE);
+	shell->priv->narrow = TRUE;
+	/* like a phone mini player: leave the room to the song title */
+	gtk_widget_set_visible (shell->priv->previous_button, FALSE);
+	gtk_widget_set_visible (shell->priv->page_title, FALSE);
+	gtk_label_set_text (GTK_LABEL (shell->priv->window_title),
+			    gtk_label_get_text (GTK_LABEL (shell->priv->page_title)));
+}
+
+static void
+narrow_layout_unapplied_cb (AdwBreakpoint *breakpoint, RBShell *shell)
+{
+	gtk_widget_remove_css_class (shell->priv->window, "narrow");
+	rb_header_set_compact (shell->priv->header, FALSE);
+	shell->priv->narrow = FALSE;
+	gtk_widget_set_visible (shell->priv->previous_button, TRUE);
+	gtk_widget_set_visible (shell->priv->page_title, TRUE);
+	gtk_label_set_text (GTK_LABEL (shell->priv->window_title), _("Rhythmbox"));
+}
+
+static void
+setup_adaptive_layout (RBShell *shell)
+{
+	AdwBreakpoint *breakpoint;
+	GValue value = G_VALUE_INIT;
+
+	breakpoint = adw_breakpoint_new (adw_breakpoint_condition_parse ("max-width: 700sp"));
+
+	g_value_init (&value, G_TYPE_BOOLEAN);
+	g_value_set_boolean (&value, TRUE);
+	adw_breakpoint_add_setter (breakpoint, G_OBJECT (shell->priv->paned), "collapsed", &value);
+	g_value_set_boolean (&value, FALSE);
+	adw_breakpoint_add_setter (breakpoint, G_OBJECT (shell->priv->paned), "show-sidebar", &value);
+	g_value_unset (&value);
+
+	g_signal_connect_object (breakpoint, "apply", G_CALLBACK (narrow_layout_applied_cb), shell, 0);
+	g_signal_connect_object (breakpoint, "unapply", G_CALLBACK (narrow_layout_unapplied_cb), shell, 0);
+	adw_breakpoint_bin_add_breakpoint (ADW_BREAKPOINT_BIN (shell->priv->breakpoint_bin), breakpoint);
+}
+#endif
+
 #if GTK_MAJOR_VERSION >= 4
+static void
+now_playing_toggled_cb (GtkToggleButton *button, RBShell *shell)
+{
+	gboolean active = gtk_toggle_button_get_active (button);
+
+	gtk_stack_set_visible_child_name (GTK_STACK (shell->priv->main_stack), active ? "now-playing" : "library");
+	gtk_button_set_icon_name (GTK_BUTTON (button), active ? "go-down-symbolic" : "go-up-symbolic");
+	gtk_widget_set_tooltip_text (GTK_WIDGET (button), active ? _("Show library") : _("Show now playing"));
+}
+
 static gboolean
 open_shell_menu (GtkWidget *widget, GVariant *args, gpointer data)
 {
@@ -866,6 +973,7 @@ construct_load_ui (RBShell *shell)
 	toolbar = GTK_WIDGET (gtk_builder_get_object (builder, "main-toolbar"));
 
 	shell->priv->play_button = GTK_WIDGET (gtk_builder_get_object (builder, "play-button"));
+	shell->priv->previous_button = GTK_WIDGET (gtk_builder_get_object (builder, "previous-button"));
 
 	/* this seems a bit unnecessary */
 	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (gtk_builder_get_object (builder, "shuffle-button")),
@@ -874,14 +982,29 @@ construct_load_ui (RBShell *shell)
 						g_variant_new_boolean (TRUE));
 
 #if GTK_MAJOR_VERSION >= 4
-	rb_header_set_playback_controls (shell->priv->header, toolbar,
-					GTK_WIDGET (gtk_builder_get_object (builder, "playback-modes")));
+	{
+		GtkWidget *modes = GTK_WIDGET (gtk_builder_get_object (builder, "playback-modes"));
+
+		shell->priv->now_playing_button = gtk_toggle_button_new ();
+		gtk_widget_add_css_class (shell->priv->now_playing_button, "flat");
+		gtk_widget_add_css_class (shell->priv->now_playing_button, "now-playing-toggle");
+		g_signal_connect_object (shell->priv->now_playing_button, "toggled",
+					 G_CALLBACK (now_playing_toggled_cb), shell, 0);
+		now_playing_toggled_cb (GTK_TOGGLE_BUTTON (shell->priv->now_playing_button), shell);
+		gtk_box_append (GTK_BOX (modes), shell->priv->now_playing_button);
+		rb_header_set_playback_controls (shell->priv->header, toolbar, modes);
+	}
+#ifdef RB_ADAPTIVE_LAYOUT
+	setup_adaptive_layout (shell);
+#endif
 	g_object_unref (builder);
 	gtk_box_append (GTK_BOX (shell->priv->main_vbox), GTK_WIDGET (shell->priv->header));
 
 	titlebar = gtk_header_bar_new ();
 	gtk_widget_add_css_class (titlebar, "rhythmbox-titlebar");
 	title = gtk_label_new (_("Rhythmbox"));
+	gtk_label_set_ellipsize (GTK_LABEL (title), PANGO_ELLIPSIZE_END);
+	shell->priv->window_title = title;
 	gtk_widget_add_css_class (title, "title");
 	gtk_header_bar_set_title_widget (GTK_HEADER_BAR (titlebar), title);
 
@@ -1873,9 +1996,15 @@ rb_shell_constructed (GObject *object)
 
 	action = g_settings_create_action (shell->priv->settings, "display-page-tree-visible");
 	g_action_map_add_action (G_ACTION_MAP (shell->priv->window), action);
+#ifdef RB_ADAPTIVE_LAYOUT
+	g_settings_bind (shell->priv->settings, "display-page-tree-visible",
+			 shell->priv->paned, "show-sidebar",
+			 G_SETTINGS_BIND_DEFAULT);
+#else
 	g_settings_bind (shell->priv->settings, "display-page-tree-visible",
 			 shell->priv->sidebar_container, "visible",
 			 G_SETTINGS_BIND_DEFAULT);
+#endif
 
 	action = g_settings_create_action (shell->priv->settings, "show-song-position-slider");
 	g_action_map_add_action (G_ACTION_MAP (shell->priv->window), action);
@@ -2131,11 +2260,13 @@ sync_window_settings (GSettings *settings, RBShell *shell)
 	}
 #endif
 
-	pos = gtk_paned_get_position (GTK_PANED (shell->priv->paned));
-	rb_debug ("paned position %d", pos);
+	if (GTK_IS_PANED (shell->priv->paned)) {
+		pos = gtk_paned_get_position (GTK_PANED (shell->priv->paned));
+		rb_debug ("paned position %d", pos);
 
-	if (pos != g_settings_get_int (shell->priv->settings, "paned-position")) {
-		g_settings_set_int (shell->priv->settings, "paned-position", pos);
+		if (pos != g_settings_get_int (shell->priv->settings, "paned-position")) {
+			g_settings_set_int (shell->priv->settings, "paned-position", pos);
+		}
 	}
 
 	pos = gtk_paned_get_position (GTK_PANED (shell->priv->right_paned));
@@ -2636,6 +2767,9 @@ page_name_changed_cb (RBDisplayPage *page, GParamSpec *pspec, RBShell *shell)
 
 	g_object_get (page, "name", &name, NULL);
 	gtk_label_set_text (GTK_LABEL (shell->priv->page_title), name != NULL ? name : "");
+	/* narrow windows show the page name in the title bar instead */
+	if (shell->priv->narrow && shell->priv->window_title != NULL)
+		gtk_label_set_text (GTK_LABEL (shell->priv->window_title), name != NULL ? name : _("Rhythmbox"));
 }
 #endif
 
@@ -2658,6 +2792,11 @@ rb_shell_select_page (RBShell *shell, RBDisplayPage *page)
 
 	shell->priv->selected_page = page;
 	rb_display_page_selected (shell->priv->selected_page);
+#ifdef RB_ADAPTIVE_LAYOUT
+	/* on narrow windows the sidebar covers the content; close it once a page is chosen */
+	if (adw_overlay_split_view_get_collapsed (ADW_OVERLAY_SPLIT_VIEW (shell->priv->paned)))
+		adw_overlay_split_view_set_show_sidebar (ADW_OVERLAY_SPLIT_VIEW (shell->priv->paned), FALSE);
+#endif
 #if GTK_MAJOR_VERSION >= 4
 	if (page != NULL) {
 		page_name_changed_cb (page, NULL, shell);
@@ -2878,8 +3017,9 @@ rb_shell_sync_paned (RBShell *shell)
 {
 	gtk_paned_set_position (GTK_PANED (shell->priv->right_paned),
 				g_settings_get_int (shell->priv->settings, "right-paned-position"));
-	gtk_paned_set_position (GTK_PANED (shell->priv->paned),
-				g_settings_get_int (shell->priv->settings, "paned-position"));
+	if (GTK_IS_PANED (shell->priv->paned))
+		gtk_paned_set_position (GTK_PANED (shell->priv->paned),
+					g_settings_get_int (shell->priv->settings, "paned-position"));
 	gtk_paned_set_position (GTK_PANED (shell->priv->queue_paned),
 				g_settings_get_int (shell->priv->settings, "display-page-tree-height"));
 }

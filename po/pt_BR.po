@@ -4812,6 +4812,27 @@ msgstr "Mostrar álbuns"
 msgid "Show songs"
 msgstr "Mostrar músicas"
 
+#: widgets/rb-now-playing.c
+msgid "Up Next"
+msgstr "A seguir"
+
+#: widgets/rb-now-playing.c
+#, c-format
+msgid "Playing from %s"
+msgstr "Tocando de %s"
+
+#: shell/rb-shell.c
+msgid "Show library"
+msgstr "Mostrar biblioteca"
+
+#: shell/rb-shell.c
+msgid "Show now playing"
+msgstr "Mostrar o que está tocando"
+
+#: widgets/rb-now-playing.c
+msgid "Repeat"
+msgstr "Repetir"
+
 #~ msgid "Error downloading podcast"
 #~ msgstr "Erro ao baixar podcast"
 

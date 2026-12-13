@@ -69,6 +69,8 @@ RBHeader *	rb_header_new			(RBShellPlayer *shell_player,
 void		rb_header_set_playback_controls (RBHeader *header,
 						 GtkWidget *transport,
 						 GtkWidget *modes);
+void		rb_header_set_compact		(RBHeader *header,
+						 gboolean compact);
 #endif
 
 G_END_DECLS

@@ -474,10 +474,20 @@ scan_selected_folder (RBImportDialog *dialog, const char *uri)
 static void
 set_folder_button_label (RBImportDialog *dialog, GFile *file)
 {
-	char *label = g_file_get_parse_name (file);
+	char *path = g_file_get_parse_name (file);
+	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+	GtkWidget *label = gtk_label_new (path);
 
-	gtk_button_set_label (GTK_BUTTON (dialog->priv->file_chooser), label);
-	g_free (label);
+	/* long paths must not widen the page */
+	gtk_box_append (GTK_BOX (box), gtk_image_new_from_icon_name ("folder-symbolic"));
+	gtk_label_set_ellipsize (GTK_LABEL (label), PANGO_ELLIPSIZE_START);
+	gtk_label_set_max_width_chars (GTK_LABEL (label), 32);
+	gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+	gtk_widget_set_hexpand (label, TRUE);
+	gtk_box_append (GTK_BOX (box), label);
+	gtk_button_set_child (GTK_BUTTON (dialog->priv->file_chooser), box);
+	gtk_widget_set_tooltip_text (dialog->priv->file_chooser, path);
+	g_free (path);
 }
 
 static void
@@ -750,7 +760,14 @@ impl_constructed (GObject *object)
 	g_signal_connect (dialog->priv->query_model, "row-inserted", G_CALLBACK (entry_inserted_cb), dialog);
 
 #if GTK_MAJOR_VERSION >= 4
-	gtk_box_append (GTK_BOX (dialog), GTK_WIDGET (gtk_builder_get_object (builder, "import-dialog")));
+	{
+		/* RBImportDialog is a GtkGrid */
+		GtkWidget *content = GTK_WIDGET (gtk_builder_get_object (builder, "import-dialog"));
+
+		gtk_widget_set_hexpand (content, TRUE);
+		gtk_widget_set_vexpand (content, TRUE);
+		gtk_grid_attach (GTK_GRID (dialog), content, 0, 0, 1, 1);
+	}
 #else
 	gtk_container_add (GTK_CONTAINER (dialog), GTK_WIDGET (gtk_builder_get_object (builder, "import-dialog")));
 

@@ -13,6 +13,7 @@
 
 /* Use GUdev for hardware detection */
 #mesondefine HAVE_GUDEV
+#mesondefine HAVE_LIBADWAITA
 
 /* define if Multimedia Keys are enabled */
 #mesondefine HAVE_MMKEYS
