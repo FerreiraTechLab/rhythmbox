@@ -889,6 +889,10 @@ narrow_layout_applied_cb (AdwBreakpoint *breakpoint, RBShell *shell)
 	shell->priv->narrow = TRUE;
 	/* like a phone mini player: leave the room to the song title */
 	gtk_widget_set_visible (shell->priv->previous_button, FALSE);
+	/* every pixel counts on a 360px wide phone screen */
+	gtk_widget_set_margin_start (shell->priv->main_vbox, 4);
+	gtk_widget_set_margin_end (shell->priv->main_vbox, 4);
+	gtk_widget_set_margin_bottom (shell->priv->main_vbox, 4);
 	gtk_widget_set_visible (shell->priv->page_title, FALSE);
 	gtk_label_set_text (GTK_LABEL (shell->priv->window_title),
 			    gtk_label_get_text (GTK_LABEL (shell->priv->page_title)));
@@ -901,6 +905,9 @@ narrow_layout_unapplied_cb (AdwBreakpoint *breakpoint, RBShell *shell)
 	rb_header_set_compact (shell->priv->header, FALSE);
 	shell->priv->narrow = FALSE;
 	gtk_widget_set_visible (shell->priv->previous_button, TRUE);
+	gtk_widget_set_margin_start (shell->priv->main_vbox, 14);
+	gtk_widget_set_margin_end (shell->priv->main_vbox, 14);
+	gtk_widget_set_margin_bottom (shell->priv->main_vbox, 14);
 	gtk_widget_set_visible (shell->priv->page_title, TRUE);
 	gtk_label_set_text (GTK_LABEL (shell->priv->window_title), _("Rhythmbox"));
 }

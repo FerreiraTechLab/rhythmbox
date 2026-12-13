@@ -68,6 +68,9 @@
 #if GTK_MAJOR_VERSION >= 4
 #include "rb-album-view.h"
 #include "rb-shell-player.h"
+#ifdef HAVE_LIBADWAITA
+#include <adwaita.h>
+#endif
 #endif
 
 static void rb_browser_source_class_init (RBBrowserSourceClass *klass);
@@ -142,6 +145,7 @@ struct RBBrowserSourcePrivate
 	GtkWidget *grid_button;
 	GtkWidget *list_button;
 	GSettings *settings;
+	gboolean browser_before_narrow;
 #endif
 	GMenu *search_popup;
 	GAction *search_action;
@@ -432,6 +436,33 @@ create_view_switcher (RBBrowserSource *source)
 }
 #endif
 
+#ifdef HAVE_LIBADWAITA
+/* On narrow (phone sized) layouts the artist/album browser takes half of the
+ * screen, so it starts hidden there.  The show-browser setting is unbound while
+ * narrow, so the "Browse" button still works but the user's choice for wide
+ * layouts is kept.
+ */
+static void
+narrow_applied_cb (AdwBreakpoint *breakpoint, RBBrowserSource *source)
+{
+	source->priv->browser_before_narrow = gtk_widget_get_visible (GTK_WIDGET (source->priv->browser));
+	if (source->priv->settings != NULL)
+		g_settings_unbind (source, "show-browser");
+	g_object_set (source, "show-browser", FALSE, NULL);
+}
+
+static void
+narrow_unapplied_cb (AdwBreakpoint *breakpoint, RBBrowserSource *source)
+{
+	if (source->priv->settings != NULL) {
+		/* rebinding reads the setting back into the property */
+		g_settings_bind (source->priv->settings, "show-browser", source, "show-browser", G_SETTINGS_BIND_DEFAULT);
+	} else {
+		g_object_set (source, "show-browser", source->priv->browser_before_narrow, NULL);
+	}
+}
+#endif
+
 static void
 rb_browser_source_constructed (GObject *object)
 {
@@ -613,7 +644,23 @@ rb_browser_source_constructed (GObject *object)
 	gtk_stack_add_named (GTK_STACK (source->priv->view_stack), GTK_WIDGET (source->priv->albums), "albums");
 	gtk_stack_add_named (GTK_STACK (source->priv->view_stack), paned, "songs");
 	rb_source_toolbar_add_end_widget (source->priv->toolbar, create_view_switcher (source));
+#ifdef HAVE_LIBADWAITA
+	{
+		GtkWidget *bin = adw_breakpoint_bin_new ();
+		AdwBreakpoint *breakpoint = adw_breakpoint_new (adw_breakpoint_condition_parse ("max-width: 520px"));
+
+		g_signal_connect_object (breakpoint, "apply", G_CALLBACK (narrow_applied_cb), source, 0);
+		g_signal_connect_object (breakpoint, "unapply", G_CALLBACK (narrow_unapplied_cb), source, 0);
+		gtk_widget_set_size_request (bin, 120, 80);
+		gtk_widget_set_vexpand (bin, TRUE);
+		gtk_widget_set_hexpand (bin, TRUE);
+		adw_breakpoint_bin_set_child (ADW_BREAKPOINT_BIN (bin), source->priv->view_stack);
+		adw_breakpoint_bin_add_breakpoint (ADW_BREAKPOINT_BIN (bin), breakpoint);
+		gtk_grid_attach (GTK_GRID (content), bin, 0, 1, 1, 1);
+	}
+#else
 	gtk_grid_attach (GTK_GRID (content), source->priv->view_stack, 0, 1, 1, 1);
+#endif
 #else
 	gtk_grid_attach (GTK_GRID (content), paned, 0, 1, 1, 1);
 #endif
