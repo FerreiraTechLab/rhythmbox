@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ *  Album grid and album detail page for browser sources (GTK 4 only).
+ */
+
+#ifndef RB_ALBUM_VIEW_H
+#define RB_ALBUM_VIEW_H
+
+#include <gtk/gtk.h>
+
+#include <rhythmdb/rhythmdb.h>
+#include <rhythmdb/rhythmdb-query-model.h>
+#include "rb-shell-player.h"
+
+G_BEGIN_DECLS
+
+#define RB_TYPE_ALBUM_VIEW (rb_album_view_get_type ())
+G_DECLARE_FINAL_TYPE (RBAlbumView, rb_album_view, RB, ALBUM_VIEW, GtkBox)
+
+RBAlbumView *	rb_album_view_new		(RhythmDB *db, RBShellPlayer *player);
+void		rb_album_view_set_model		(RBAlbumView *view, RhythmDBQueryModel *model);
+void		rb_album_view_show_album	(RBAlbumView *view, const char *album);
+void		rb_album_view_show_grid		(RBAlbumView *view);
+const char *	rb_album_view_get_album		(RBAlbumView *view);
+
+G_END_DECLS
+
+#endif /* RB_ALBUM_VIEW_H */

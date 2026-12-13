@@ -65,6 +65,10 @@
 #include "rb-shell-preferences.h"
 #include "rb-builder-helpers.h"
 #include "rb-application.h"
+#if GTK_MAJOR_VERSION >= 4
+#include "rb-album-view.h"
+#include "rb-shell-player.h"
+#endif
 
 static void rb_browser_source_class_init (RBBrowserSourceClass *klass);
 static void rb_browser_source_init (RBBrowserSource *source);
@@ -133,6 +137,11 @@ struct RBBrowserSourcePrivate
 	GMenu *popup;
 #if GTK_MAJOR_VERSION >= 4
 	GtkWidget *popover;
+	GtkWidget *view_stack;
+	RBAlbumView *albums;
+	GtkWidget *grid_button;
+	GtkWidget *list_button;
+	GSettings *settings;
 #endif
 	GMenu *search_popup;
 	GAction *search_action;
@@ -225,6 +234,7 @@ rb_browser_source_dispose (GObject *object)
 	g_clear_object (&source->priv->default_search);
 #if GTK_MAJOR_VERSION >= 4
 	g_clear_pointer (&source->priv->popover, gtk_widget_unparent);
+	g_clear_object (&source->priv->settings);
 #endif
 	g_clear_object (&source->priv->popup);
 	g_clear_object (&source->priv->search_popup);
@@ -287,6 +297,132 @@ default_show_entry_popup (RBBrowserSource *source)
 			gtk_get_current_event_time ());
 #endif
 }
+
+#if GTK_MAJOR_VERSION >= 4
+static void
+browser_input_model_cb (RBLibraryBrowser *browser, GParamSpec *pspec, RBBrowserSource *source)
+{
+	RhythmDBQueryModel *model = NULL;
+
+	g_object_get (browser, "input-model", &model, NULL);
+	rb_album_view_set_model (source->priv->albums, model);
+	g_clear_object (&model);
+}
+
+static void
+album_activated_cb (RBAlbumView *view, const char *album, RBBrowserSource *source)
+{
+	GList selection = { (gpointer) album, NULL, NULL };
+
+	rb_library_browser_reset (source->priv->browser);
+	rb_library_browser_set_selection (source->priv->browser, RHYTHMDB_PROP_ALBUM, &selection);
+	rb_album_view_show_album (view, album);
+}
+
+static void
+leave_album (RBBrowserSource *source)
+{
+	if (source->priv->albums == NULL || rb_album_view_get_album (source->priv->albums) == NULL)
+		return;
+
+	rb_library_browser_reset (source->priv->browser);
+	rb_album_view_show_grid (source->priv->albums);
+}
+
+static void
+album_back_cb (RBAlbumView *view, RBBrowserSource *source)
+{
+	leave_album (source);
+}
+
+static void
+album_entry_activated_cb (RBAlbumView *view, RhythmDBEntry *entry, RBBrowserSource *source)
+{
+	RBShell *shell;
+	RBShellPlayer *player;
+
+	g_object_get (source, "shell", &shell, NULL);
+	g_object_get (shell, "shell-player", &player, NULL);
+	rb_shell_player_play_entry (player, entry, RB_SOURCE (source));
+	g_object_unref (player);
+	g_object_unref (shell);
+}
+
+static void
+view_mode_changed_cb (GtkToggleButton *button, GParamSpec *pspec, RBBrowserSource *source)
+{
+	gboolean grid = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (source->priv->grid_button));
+
+	if (!grid)
+		gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (source->priv->list_button), TRUE);
+	gtk_stack_set_visible_child_name (GTK_STACK (source->priv->view_stack), grid ? "albums" : "songs");
+}
+
+static GtkWidget *
+find_property_button (GtkWidget *widget, const char *property)
+{
+	GtkWidget *child;
+
+	if (g_strcmp0 (g_object_get_data (G_OBJECT (widget), "rb-property-bind"), property) == 0)
+		return widget;
+
+	for (child = gtk_widget_get_first_child (widget); child != NULL; child = gtk_widget_get_next_sibling (child)) {
+		GtkWidget *found = find_property_button (child, property);
+		if (found != NULL)
+			return found;
+	}
+	return NULL;
+}
+
+static GtkWidget *
+create_view_switcher (RBBrowserSource *source)
+{
+	GtkWidget *browse_button;
+	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	GSettingsSchema *schema = NULL;
+
+	gtk_widget_add_css_class (box, "linked");
+	gtk_widget_add_css_class (box, "view-switcher");
+	gtk_widget_set_valign (box, GTK_ALIGN_CENTER);
+
+	source->priv->grid_button = gtk_toggle_button_new ();
+	gtk_button_set_icon_name (GTK_BUTTON (source->priv->grid_button), "view-grid-symbolic");
+	gtk_widget_set_tooltip_text (source->priv->grid_button, _("Show albums"));
+	gtk_box_append (GTK_BOX (box), source->priv->grid_button);
+
+	source->priv->list_button = gtk_toggle_button_new ();
+	gtk_button_set_icon_name (GTK_BUTTON (source->priv->list_button), "view-list-symbolic");
+	gtk_widget_set_tooltip_text (source->priv->list_button, _("Show songs"));
+	gtk_toggle_button_set_group (GTK_TOGGLE_BUTTON (source->priv->list_button),
+				     GTK_TOGGLE_BUTTON (source->priv->grid_button));
+	gtk_box_append (GTK_BOX (box), source->priv->list_button);
+
+	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (source->priv->grid_button), TRUE);
+	g_signal_connect_object (source->priv->grid_button, "notify::active",
+				 G_CALLBACK (view_mode_changed_cb), source, 0);
+
+	g_object_get (source, "settings", &source->priv->settings, NULL);
+	if (source->priv->settings != NULL)
+		g_object_get (source->priv->settings, "settings-schema", &schema, NULL);
+	if (schema != NULL && g_settings_schema_has_key (schema, "album-grid")) {
+		g_settings_bind (source->priv->settings, "album-grid",
+				 source->priv->grid_button, "active",
+				 G_SETTINGS_BIND_DEFAULT);
+	}
+	g_clear_pointer (&schema, g_settings_schema_unref);
+
+	/* the artist/album browser is only part of the song list */
+	browse_button = find_property_button (GTK_WIDGET (source->priv->toolbar), "show-browser");
+	if (browse_button != NULL) {
+		g_object_bind_property (source->priv->grid_button, "active",
+					browse_button, "visible",
+					G_BINDING_INVERT_BOOLEAN | G_BINDING_SYNC_CREATE);
+	}
+
+	view_mode_changed_cb (NULL, NULL, source);
+	return box;
+}
+#endif
 
 static void
 rb_browser_source_constructed (GObject *object)
@@ -455,7 +591,24 @@ rb_browser_source_constructed (GObject *object)
 	gtk_grid_attach (GTK_GRID (content), GTK_WIDGET (source->priv->toolbar), 0, 0, 1, 1);
 	gtk_widget_set_vexpand (paned, TRUE);
 	gtk_widget_set_hexpand (paned, TRUE);
+#if GTK_MAJOR_VERSION >= 4
+	source->priv->albums = rb_album_view_new (source->priv->db, RB_SHELL_PLAYER (shell_player));
+	g_signal_connect_object (source->priv->albums, "album-activated", G_CALLBACK (album_activated_cb), source, 0);
+	g_signal_connect_object (source->priv->albums, "back", G_CALLBACK (album_back_cb), source, 0);
+	g_signal_connect_object (source->priv->albums, "entry-activated", G_CALLBACK (album_entry_activated_cb), source, 0);
+	g_signal_connect_object (source->priv->browser, "notify::input-model", G_CALLBACK (browser_input_model_cb), source, 0);
+
+	source->priv->view_stack = gtk_stack_new ();
+	gtk_stack_set_transition_type (GTK_STACK (source->priv->view_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+	gtk_widget_set_vexpand (source->priv->view_stack, TRUE);
+	gtk_widget_set_hexpand (source->priv->view_stack, TRUE);
+	gtk_stack_add_named (GTK_STACK (source->priv->view_stack), GTK_WIDGET (source->priv->albums), "albums");
+	gtk_stack_add_named (GTK_STACK (source->priv->view_stack), paned, "songs");
+	rb_source_toolbar_add_end_widget (source->priv->toolbar, create_view_switcher (source));
+	gtk_grid_attach (GTK_GRID (content), source->priv->view_stack, 0, 1, 1, 1);
+#else
 	gtk_grid_attach (GTK_GRID (content), paned, 0, 1, 1, 1);
+#endif
 
 	klass = RB_BROWSER_SOURCE_GET_CLASS (source);
 	klass->pack_content (source, content);
@@ -641,6 +794,10 @@ impl_search (RBSource *asource, RBSourceSearch *search, const char *cur_text, co
 		source->priv->search_query = NULL;
 	}
 	source->priv->search_query = rb_source_search_create_query (search, source->priv->db, new_text);
+#if GTK_MAJOR_VERSION >= 4
+	if (g_strcmp0 (cur_text, new_text) != 0)
+		leave_album (source);
+#endif
 
 	/* for subset searches, we have to wait until the query
 	 * has finished before we can refine the results.
@@ -680,6 +837,10 @@ impl_reset_filters (RBSource *asource)
 	gboolean changed = FALSE;
 
 	rb_debug ("Resetting search filters");
+#if GTK_MAJOR_VERSION >= 4
+	if (source->priv->albums != NULL && rb_album_view_get_album (source->priv->albums) != NULL)
+		rb_album_view_show_grid (source->priv->albums);
+#endif
 
 	if (rb_library_browser_reset (source->priv->browser))
 		changed = TRUE;

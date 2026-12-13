@@ -46,6 +46,7 @@ struct _RBSourceToolbarPrivate
 	GtkWidget *button_bar;
 #if GTK_MAJOR_VERSION >= 4
 	GtkWidget *flow;
+	GtkWidget *end_box;
 #endif
 	char *popup_path;
 
@@ -392,6 +393,37 @@ focus_toolbar_search (GtkWidget *widget, GVariant *args, gpointer data)
 }
 #endif
 
+#if GTK_MAJOR_VERSION >= 4
+/* the search entry and any extra widgets share one flow box child,
+ * so they wrap to the next line together when space runs out.
+ */
+static GtkWidget *
+get_end_box (RBSourceToolbar *toolbar)
+{
+	if (toolbar->priv->end_box == NULL) {
+		toolbar->priv->end_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+		gtk_widget_set_hexpand (toolbar->priv->end_box, TRUE);
+		gtk_widget_set_halign (toolbar->priv->end_box, GTK_ALIGN_END);
+		gtk_widget_set_valign (toolbar->priv->end_box, GTK_ALIGN_CENTER);
+		gtk_flow_box_append (GTK_FLOW_BOX (toolbar->priv->flow), toolbar->priv->end_box);
+	}
+	return toolbar->priv->end_box;
+}
+
+/**
+ * rb_source_toolbar_add_end_widget:
+ * @toolbar: a #RBSourceToolbar
+ * @widget: the widget to add
+ *
+ * Adds a widget at the end of the toolbar, after the search entry.
+ */
+void
+rb_source_toolbar_add_end_widget (RBSourceToolbar *toolbar, GtkWidget *widget)
+{
+	gtk_box_append (GTK_BOX (get_end_box (toolbar)), widget);
+}
+#endif
+
 static void
 add_search_entry (RBSourceToolbar *toolbar, gboolean menu)
 {
@@ -399,9 +431,7 @@ add_search_entry (RBSourceToolbar *toolbar, gboolean menu)
 
 	toolbar->priv->search_entry = rb_search_entry_new (menu);
 #if GTK_MAJOR_VERSION >= 4
-	gtk_widget_set_hexpand (GTK_WIDGET (toolbar->priv->search_entry), TRUE);
-	gtk_widget_set_halign (GTK_WIDGET (toolbar->priv->search_entry), GTK_ALIGN_END);
-	gtk_flow_box_append (GTK_FLOW_BOX (toolbar->priv->flow), GTK_WIDGET (toolbar->priv->search_entry));
+	gtk_box_prepend (GTK_BOX (get_end_box (toolbar)), GTK_WIDGET (toolbar->priv->search_entry));
 #else
 	gtk_grid_attach (GTK_GRID (toolbar), GTK_WIDGET (toolbar->priv->search_entry), 2, 0, 1, 1);
 #endif

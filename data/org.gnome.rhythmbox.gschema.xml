@@ -11,6 +11,11 @@
       <summary>Show browser in library</summary>
       <description>Show the artist and album browser in the library.</description>
     </key>
+    <key name="album-grid" type="b">
+      <default>true</default>
+      <summary>Show albums as a grid</summary>
+      <description>Show the albums of the source as a grid of covers instead of the song list (GTK 4 only).</description>
+    </key>
     <key name="paned-position" type="i">
       <default>180</default>
       <summary>Position of browser pane (if it exists)</summary>

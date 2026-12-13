@@ -4785,6 +4785,33 @@ msgstr "Na área de trabalho"
 msgid "Unknown location"
 msgstr "Localização desconhecida"
 
+#: widgets/rb-album-view.c
+msgid "Various Artists"
+msgstr "Vários artistas"
+
+#: widgets/rb-album-view.c
+#, c-format
+msgid "Played %lu time"
+msgid_plural "Played %lu times"
+msgstr[0] "Reproduzida %lu vez"
+msgstr[1] "Reproduzida %lu vezes"
+
+#: widgets/rb-album-view.c
+msgid "No albums found"
+msgstr "Nenhum álbum encontrado"
+
+#: widgets/rb-album-view.c
+msgid "Back"
+msgstr "Voltar"
+
+#: sources/rb-browser-source.c
+msgid "Show albums"
+msgstr "Mostrar álbuns"
+
+#: sources/rb-browser-source.c
+msgid "Show songs"
+msgstr "Mostrar músicas"
+
 #~ msgid "Error downloading podcast"
 #~ msgstr "Erro ao baixar podcast"
 

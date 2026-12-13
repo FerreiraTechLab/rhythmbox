@@ -245,7 +245,11 @@ rb_static_playlist_source_constructed (GObject *object)
 	priv = RB_STATIC_PLAYLIST_SOURCE_GET_PRIVATE (source);
 	psource = RB_PLAYLIST_SOURCE (source);
 
+#if GTK_MAJOR_VERSION >= 4
+	rb_display_page_set_icon_name (RB_DISPLAY_PAGE (source), "view-list-bullet-symbolic");
+#else
 	rb_display_page_set_icon_name (RB_DISPLAY_PAGE (source), "folder-documents-symbolic");
+#endif
 
 	priv->base_model = rb_playlist_source_get_query_model (RB_PLAYLIST_SOURCE (psource));
 	g_object_set (priv->base_model, "show-hidden", TRUE, NULL);

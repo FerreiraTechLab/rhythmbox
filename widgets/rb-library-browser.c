@@ -885,4 +885,6 @@ rb_library_browser_set_model (RBLibraryBrowser *widget,
 
 	rebuild_child_model (widget, 0, query_pending);
 	restore_selection (widget, 0, query_pending);
+
+	g_object_notify (G_OBJECT (widget), "input-model");
 }

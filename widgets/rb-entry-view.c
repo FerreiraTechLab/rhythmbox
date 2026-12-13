@@ -2263,15 +2263,32 @@ rb_entry_view_constructed (GObject *object)
 	rb_entry_view_set_model (view, RHYTHMDB_QUERY_MODEL (query_model));
 	g_object_unref (query_model);
 
-	view->priv->status = nautilus_floating_bar_new (NULL, NULL, FALSE);
 #if GTK_MAJOR_VERSION >= 4
-	gtk_widget_hide (view->priv->status);
+	/* a footer below the list, so the status never covers any rows */
+	{
+		GtkWidget *spinner = gtk_spinner_new ();
+		GtkWidget *label = gtk_label_new (NULL);
+
+		view->priv->status = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+		gtk_widget_add_css_class (view->priv->status, "entry-view-status");
+		gtk_widget_set_halign (view->priv->status, GTK_ALIGN_END);
+		gtk_widget_set_visible (spinner, FALSE);
+		gtk_label_set_ellipsize (GTK_LABEL (label), PANGO_ELLIPSIZE_END);
+		gtk_widget_add_css_class (label, "dim-label");
+		gtk_box_append (GTK_BOX (view->priv->status), spinner);
+		gtk_box_append (GTK_BOX (view->priv->status), label);
+		g_object_set_data (G_OBJECT (view->priv->status), "rb-status-spinner", spinner);
+		g_object_set_data (G_OBJECT (view->priv->status), "rb-status-label", label);
+		gtk_widget_hide (view->priv->status);
+		gtk_box_append (GTK_BOX (view), view->priv->status);
+	}
 #else
+	view->priv->status = nautilus_floating_bar_new (NULL, NULL, FALSE);
 	gtk_widget_set_no_show_all (view->priv->status, TRUE);
-#endif
 	gtk_widget_set_halign (view->priv->status, GTK_ALIGN_END);
 	gtk_widget_set_valign (view->priv->status, GTK_ALIGN_END);
 	gtk_overlay_add_overlay (GTK_OVERLAY (view->priv->overlay), view->priv->status);
+#endif
 }
 
 static void
@@ -3016,8 +3033,16 @@ rb_entry_view_set_status (RBEntryView *view, const char *status, gboolean busy)
 	if (status == NULL) {
 		gtk_widget_hide (view->priv->status);
 	} else {
+#if GTK_MAJOR_VERSION >= 4
+		GtkWidget *spinner = g_object_get_data (G_OBJECT (view->priv->status), "rb-status-spinner");
+
+		gtk_label_set_text (GTK_LABEL (g_object_get_data (G_OBJECT (view->priv->status), "rb-status-label")), status);
+		gtk_spinner_set_spinning (GTK_SPINNER (spinner), busy);
+		gtk_widget_set_visible (spinner, busy);
+#else
 		nautilus_floating_bar_set_primary_label (NAUTILUS_FLOATING_BAR (view->priv->status), status);
 		nautilus_floating_bar_set_show_spinner (NAUTILUS_FLOATING_BAR (view->priv->status), busy);
+#endif
 		gtk_widget_show (view->priv->status);
 	}
 }

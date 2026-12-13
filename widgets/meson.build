@@ -47,6 +47,10 @@ widgets_sources = files(
   'rb-uri-dialog.c',
 )
 
+if get_option('gtk4')
+  widgets_sources += files('rb-album-view.c')
+endif
+
 
 widgets_c_args = [
   '-DGNOMELOCALEDIR="' + datadir + '/locale"',

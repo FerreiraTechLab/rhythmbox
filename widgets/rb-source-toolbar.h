@@ -75,6 +75,11 @@ void		rb_source_toolbar_add_search_entry	(RBSourceToolbar *toolbar,
 
 void		rb_source_toolbar_clear_search_entry	(RBSourceToolbar *toolbar);
 
+#if GTK_MAJOR_VERSION >= 4
+void		rb_source_toolbar_add_end_widget	(RBSourceToolbar *toolbar,
+							 GtkWidget *widget);
+#endif
+
 G_END_DECLS
 
 #endif  /* RB_SOURCE_TOOLBAR_H */

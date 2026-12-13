@@ -210,7 +210,8 @@ append_menu (RBButtonBar *bar, GMenuModel *menu, gboolean need_separator)
 					g_object_bind_property (bar->priv->target, str,
 								button, "active",
 								G_BINDING_BIDIRECTIONAL | G_BINDING_SYNC_CREATE);
-					g_free (str);
+					/* lets the owner find the button for a property */
+					g_object_set_data_full (G_OBJECT (button), "rb-property-bind", str, g_free);
 					break;
 				} else if (g_str_equal (name, "rb-signal-bind")) {
 					button = gtk_button_new ();

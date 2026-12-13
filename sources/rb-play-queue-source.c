@@ -275,6 +275,9 @@ rb_play_queue_source_constructed (GObject *object)
 	source = RB_PLAY_QUEUE_SOURCE (object);
 	priv = RB_PLAY_QUEUE_SOURCE_GET_PRIVATE (source);
 	db = rb_playlist_source_get_db (RB_PLAYLIST_SOURCE (source));
+#if GTK_MAJOR_VERSION >= 4
+	rb_display_page_set_icon_name (RB_DISPLAY_PAGE (source), "view-list-ordered-symbolic");
+#endif
 
 	g_object_get (source, "shell", &shell, NULL);
 	g_object_get (shell, "shell-player", &shell_player, NULL);
