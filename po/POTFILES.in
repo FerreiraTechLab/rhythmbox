@@ -243,6 +243,7 @@ sources/rb-import-errors-source.c
 sources/rb-library-source.c
 sources/rb-media-player-source.c
 sources/rb-missing-files-source.c
+sources/rb-playlist-header.c
 sources/rb-playlist-source.c
 sources/rb-play-queue-source.c
 sources/rb-source.c

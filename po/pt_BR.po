@@ -4833,6 +4833,33 @@ msgstr "Mostrar o que está tocando"
 msgid "Repeat"
 msgstr "Repetir"
 
+msgid "Smart playlist"
+msgstr "Lista inteligente"
+
+msgid "This playlist is empty. Drag songs here or use “Add to Playlist” in the library."
+msgstr "Esta lista está vazia. Arraste músicas para cá ou use “Adicionar à lista de reprodução” na biblioteca."
+
+msgid "No songs match the criteria of this playlist."
+msgstr "Nenhuma música atende aos critérios desta lista."
+
+msgid "Tracks you play recently appear here."
+msgstr "As músicas que você tocou recentemente aparecem aqui."
+
+msgid "Tracks you add to your library recently appear here."
+msgstr "As músicas adicionadas recentemente à sua biblioteca aparecem aqui."
+
+msgid "Your highest-rated tracks appear here."
+msgstr "Suas músicas mais bem avaliadas aparecem aqui."
+
+msgid "No tracks match the current filters."
+msgstr "Nenhuma música corresponde aos filtros atuais."
+
+msgid "Filters"
+msgstr "Filtros"
+
+msgid "Clear filters"
+msgstr "Limpar filtros"
+
 #~ msgid "Error downloading podcast"
 #~ msgstr "Erro ao baixar podcast"
 

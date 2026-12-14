@@ -59,6 +59,10 @@
 #include "rb-playlist-xml.h"
 #include "rb-source-search-basic.h"
 #include "rb-source-toolbar.h"
+#if GTK_MAJOR_VERSION >= 4
+#include "rb-playlist-header.h"
+#include "rb-play-queue-source.h"
+#endif
 #include "rb-builder-helpers.h"
 #include "rb-application.h"
 
@@ -354,6 +358,15 @@ rb_static_playlist_source_constructed (GObject *object)
 #endif
 
 	rb_source_bind_settings (RB_SOURCE (source), GTK_WIDGET (songs), paned, GTK_WIDGET (priv->browser), FALSE);
+#if GTK_MAJOR_VERSION >= 4
+	/* the play queue keeps its plain layout */
+	if (RB_IS_PLAY_QUEUE_SOURCE (source) == FALSE) {
+		rb_playlist_header_attach (RB_SOURCE (source), GTK_GRID (grid), _("Playlist"));
+		/* the list's own order matters here, so keep the position column */
+		rb_entry_view_set_playlist_layout (songs, RB_ENTRY_VIEW_COL_TRACK_NUMBER);
+		rb_entry_view_set_empty_message (songs, _("This playlist is empty. Drag songs here or use “Add to Playlist” in the library."));
+	}
+#endif
 	g_object_unref (songs);
 
 	/* set up playlist menu */

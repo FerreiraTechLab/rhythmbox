@@ -58,6 +58,10 @@ if use_no_strict_aliasing
   sources_c_args += ['-fno-strict-aliasing']
 endif
 
+if get_option('gtk4')
+  sources_sources += files('rb-playlist-header.c')
+endif
+
 sources_dependencies = [totem_plparser, gstreamer_pbutils, libxml, gtk]
 
 sources_lib = static_library('sources', sources_sources,

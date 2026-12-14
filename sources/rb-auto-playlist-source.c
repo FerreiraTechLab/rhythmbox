@@ -41,6 +41,9 @@
 #include "rb-playlist-xml.h"
 #include "rb-source-search-basic.h"
 #include "rb-source-toolbar.h"
+#if GTK_MAJOR_VERSION >= 4
+#include "rb-playlist-header.h"
+#endif
 #include "rb-application.h"
 #include "rb-builder-helpers.h"
 
@@ -317,6 +320,11 @@ rb_auto_playlist_source_constructed (GObject *object)
 #endif
 
 	rb_source_bind_settings (RB_SOURCE (source), GTK_WIDGET (songs), priv->paned, GTK_WIDGET (priv->browser), TRUE);
+#if GTK_MAJOR_VERSION >= 4
+	rb_playlist_header_attach (RB_SOURCE (source), GTK_GRID (grid), _("Smart playlist"));
+	/* the featured lists (recently played, ...) change this once their query is known */
+	rb_entry_view_set_playlist_layout (songs, RB_ENTRY_VIEW_COL_TRACK_NUMBER);
+#endif
 	g_object_unref (songs);
 
 	g_object_set (source,
@@ -533,6 +541,9 @@ setup_featured_playlist (RBAutoPlaylistSource *source, RhythmDBPropType property
 		priv->empty_message = _("Your highest-rated tracks appear here.");
 		break;
 	default:
+		/* other smart playlists keep their browser and the plain playlist layout */
+		rb_entry_view_set_empty_message (rb_source_get_entry_view (RB_SOURCE (source)),
+						 _("No songs match the criteria of this playlist."));
 		return;
 	}
 
@@ -567,8 +578,14 @@ setup_featured_playlist (RBAutoPlaylistSource *source, RhythmDBPropType property
 	gtk_button_set_child (GTK_BUTTON (clear), pill);
 	g_signal_connect_object (clear, "clicked", G_CALLBACK (clear_playlist_filters_cb), source, 0);
 	priv->active_filters = clear;
-	gtk_grid_insert_row (GTK_GRID (grid), 1);
-	gtk_grid_attach (GTK_GRID (grid), clear, 0, 1, 1, 1);
+	{
+		/* right below the toolbar, wherever the header put it */
+		int row;
+
+		gtk_grid_query_child (GTK_GRID (grid), priv->paned, NULL, &row, NULL, NULL);
+		gtk_grid_insert_row (GTK_GRID (grid), row);
+		gtk_grid_attach (GTK_GRID (grid), clear, 0, row, 1, 1);
+	}
 
 	rb_entry_view_set_playlist_layout (rb_source_get_entry_view (RB_SOURCE (source)), highlight);
 	update_featured_filters (source);

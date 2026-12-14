@@ -885,6 +885,19 @@ construct_sources (RBShell *shell)
 	rb_profile_end ("constructing sources");
 }
 
+#if GTK_MAJOR_VERSION >= 4
+/* playlists show their name in their own header; narrow windows show it in the title bar */
+static void
+sync_page_title_visible (RBShell *shell)
+{
+	RBDisplayPage *page = shell->priv->selected_page;
+	gboolean has_header;
+
+	has_header = RB_IS_PLAYLIST_SOURCE (page) && !RB_IS_PLAY_QUEUE_SOURCE (page);
+	gtk_widget_set_visible (shell->priv->page_title, !shell->priv->narrow && !has_header);
+}
+#endif
+
 #ifdef RB_ADAPTIVE_LAYOUT
 static void
 narrow_layout_applied_cb (AdwBreakpoint *breakpoint, RBShell *shell)
@@ -898,7 +911,7 @@ narrow_layout_applied_cb (AdwBreakpoint *breakpoint, RBShell *shell)
 	gtk_widget_set_margin_start (shell->priv->main_vbox, 4);
 	gtk_widget_set_margin_end (shell->priv->main_vbox, 4);
 	gtk_widget_set_margin_bottom (shell->priv->main_vbox, 4);
-	gtk_widget_set_visible (shell->priv->page_title, FALSE);
+	sync_page_title_visible (shell);
 	gtk_label_set_text (GTK_LABEL (shell->priv->window_title),
 			    gtk_label_get_text (GTK_LABEL (shell->priv->page_title)));
 }
@@ -913,7 +926,7 @@ narrow_layout_unapplied_cb (AdwBreakpoint *breakpoint, RBShell *shell)
 	gtk_widget_set_margin_start (shell->priv->main_vbox, 14);
 	gtk_widget_set_margin_end (shell->priv->main_vbox, 14);
 	gtk_widget_set_margin_bottom (shell->priv->main_vbox, 14);
-	gtk_widget_set_visible (shell->priv->page_title, TRUE);
+	sync_page_title_visible (shell);
 	gtk_label_set_text (GTK_LABEL (shell->priv->window_title), _("Rhythmbox"));
 }
 
@@ -2828,6 +2841,7 @@ rb_shell_select_page (RBShell *shell, RBDisplayPage *page)
 		page_name_changed_cb (page, NULL, shell);
 		g_signal_connect_object (page, "notify::name", G_CALLBACK (page_name_changed_cb), shell, 0);
 	}
+	sync_page_title_visible (shell);
 #endif
 
 	/* show page */

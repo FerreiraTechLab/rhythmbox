@@ -236,6 +236,7 @@ struct RBEntryViewPrivate
 	gboolean compact;
 	GHashTable *column_sort_data_map;
 #if GTK_MAJOR_VERSION >= 4
+	gboolean playlist_layout;
 	GtkTreeViewColumn *playlist_highlight;
 	GtkWidget *empty_message;
 	RBEntryViewColumn playlist_highlight_type;
@@ -1207,6 +1208,10 @@ playlist_title_cell_data_cb (GtkTreeViewColumn *column, GtkCellRenderer *rendere
 		char *rating = NULL;
 
 		switch (view->priv->playlist_highlight_type) {
+		case RB_ENTRY_VIEW_COL_TRACK_NUMBER:
+			/* no special column: the album, as in the wide layout */
+			detail = (album != NULL && album[0] != '\0') ? album : NULL;
+			break;
 		case RB_ENTRY_VIEW_COL_LAST_PLAYED:
 			detail = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_LAST_PLAYED_STR);
 			break;
@@ -1218,7 +1223,10 @@ playlist_title_cell_data_cb (GtkTreeViewColumn *column, GtkCellRenderer *rendere
 			detail = rating;
 			break;
 		}
-		subtitle = g_strdup_printf ("%s · %s", artist ? artist : "", detail ? detail : "—");
+		if (detail != NULL)
+			subtitle = g_strdup_printf ("%s · %s", artist ? artist : "", detail);
+		else
+			subtitle = g_strdup (artist ? artist : "");
 		g_free (rating);
 	} else if (album != NULL && album[0] != '\0') {
 		subtitle = g_strdup_printf ("%s · %s", artist ? artist : "", album);
@@ -1235,33 +1243,55 @@ playlist_title_cell_data_cb (GtkTreeViewColumn *column, GtkCellRenderer *rendere
 	rhythmdb_entry_unref (entry);
 }
 
+/**
+ * rb_entry_view_set_playlist_layout:
+ * @view: a #RBEntryView
+ * @highlight: the column shown next to the title, or
+ *   %RB_ENTRY_VIEW_COL_TRACK_NUMBER to keep the playlist position column
+ *   instead, for lists whose order is chosen by the user
+ *
+ * Switches the view to the playlist layout: cover thumbnails, title and
+ * artist in two lines, and only the columns that matter for the list.
+ */
 void
 rb_entry_view_set_playlist_layout (RBEntryView *view, RBEntryViewColumn highlight)
 {
 	GtkTreeViewColumn *title = rb_entry_view_get_column (view, RB_ENTRY_VIEW_COL_TITLE);
 	GtkTreeViewColumn *index = g_hash_table_lookup (view->priv->column_key_map, "PlaylistTrack");
-	GtkCellRenderer *cover = gtk_cell_renderer_pixbuf_new ();
-	GList *renderers = gtk_cell_layout_get_cells (GTK_CELL_LAYOUT (title));
-	GtkCellRenderer *text = renderers->data;
+	GtkCellRenderer *cover;
+	GList *renderers;
+	GtkCellRenderer *text;
 
-	g_list_free (renderers);
-	view->priv->playlist_highlight = rb_entry_view_get_column (view, highlight);
+	view->priv->playlist_highlight = highlight == RB_ENTRY_VIEW_COL_TRACK_NUMBER ? NULL : rb_entry_view_get_column (view, highlight);
 	view->priv->playlist_highlight_type = highlight;
+	if (index != NULL)
+		gtk_tree_view_column_set_visible (index, highlight == RB_ENTRY_VIEW_COL_TRACK_NUMBER);
+
+	if (view->priv->playlist_layout) {
+		/* already set up, only the highlighted column changes */
+		rb_entry_view_sync_columns_visible (view);
+		gtk_widget_queue_draw (view->priv->treeview);
+		return;
+	}
+
+	renderers = gtk_cell_layout_get_cells (GTK_CELL_LAYOUT (title));
+	text = renderers->data;
+	g_list_free (renderers);
+	cover = gtk_cell_renderer_pixbuf_new ();
+	view->priv->playlist_layout = TRUE;
 	view->priv->playlist_art_store = rb_ext_db_new ("album-art");
 	view->priv->playlist_thumbnails = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, playlist_texture_unref);
 	g_signal_connect_object (view->priv->playlist_art_store, "added", G_CALLBACK (playlist_art_added_cb), view, 0);
 
-	if (index != NULL)
-		gtk_tree_view_column_set_visible (index, FALSE);
 	gtk_widget_add_css_class (GTK_WIDGET (view), "playlist-track-list");
 	gtk_tree_view_column_set_spacing (title, 10);
 	gtk_tree_view_column_pack_start (title, cover, FALSE);
 	gtk_cell_layout_reorder (GTK_CELL_LAYOUT (title), cover, 0);
 	g_object_set (cover, "ypad", 6, "icon-size", GTK_ICON_SIZE_LARGE, NULL);
 	gtk_cell_renderer_set_fixed_size (cover, PLAYLIST_COVER_SIZE, PLAYLIST_COVER_SIZE + 12);
-	gtk_tree_view_column_set_cell_data_func (title, cover, playlist_cover_cell_data_cb, view, NULL);
+	gtk_tree_view_column_set_cell_data_func (title, cover, (GtkTreeCellDataFunc) playlist_cover_cell_data_cb, view, NULL);
 	g_object_set (text, "single-paragraph-mode", FALSE, NULL);
-	gtk_tree_view_column_set_cell_data_func (title, text, playlist_title_cell_data_cb, view, NULL);
+	gtk_tree_view_column_set_cell_data_func (title, text, (GtkTreeCellDataFunc) playlist_title_cell_data_cb, view, NULL);
 	rb_entry_view_sync_columns_visible (view);
 }
 
@@ -3059,10 +3089,16 @@ rb_entry_view_sync_columns_visible (RBEntryView *view)
 	g_return_if_fail (view != NULL);
 
 #if GTK_MAJOR_VERSION >= 4
-	if (view->priv->playlist_highlight != NULL) {
+	if (view->priv->playlist_layout) {
 		GHashTableIter iter;
 		gpointer propid;
 		GtkTreeViewColumn *column;
+		GtkTreeViewColumn *index = g_hash_table_lookup (view->priv->column_key_map, "PlaylistTrack");
+
+		/* the position column only fits when there is room for it */
+		if (index != NULL)
+			gtk_tree_view_column_set_visible (index,
+				view->priv->playlist_highlight_type == RB_ENTRY_VIEW_COL_TRACK_NUMBER && !view->priv->compact);
 
 		g_hash_table_iter_init (&iter, view->priv->propid_column_map);
 		while (g_hash_table_iter_next (&iter, &propid, (gpointer *) &column)) {
