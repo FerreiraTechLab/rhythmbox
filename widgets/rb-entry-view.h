@@ -148,6 +148,13 @@ void		rb_entry_view_set_columns_clickable	(RBEntryView *view,
 void		rb_entry_view_set_model			(RBEntryView *view,
 							 RhythmDBQueryModel *model);
 
+#if GTK_MAJOR_VERSION >= 4
+void		rb_entry_view_set_playlist_layout	(RBEntryView *view,
+							 RBEntryViewColumn highlight);
+void		rb_entry_view_set_empty_message		(RBEntryView *view,
+							 const char *message);
+#endif
+
 void		rb_entry_view_set_state			(RBEntryView *view,
 							 RBEntryViewState state);
 

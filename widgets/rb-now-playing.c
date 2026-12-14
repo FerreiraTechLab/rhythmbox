@@ -14,6 +14,7 @@
 #endif
 #include "rb-album-view.h"
 #include "rb-ext-db.h"
+#include "rb-header.h"
 #include "rb-source.h"
 #include "rb-util.h"
 #include "rb-debug.h"
@@ -593,6 +594,7 @@ build_controls (RBNowPlaying *np)
 {
 	GtkWidget *timeline = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
 	GtkWidget *buttons = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 14);
+	GtkWidget *repeat = gtk_button_new ();
 
 	np->controls = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6);
 	gtk_widget_add_css_class (np->controls, "now-playing-controls");
@@ -624,7 +626,10 @@ build_controls (RBNowPlaying *np)
 	gtk_widget_add_css_class (np->play_button, "now-playing-play");
 	gtk_box_append (GTK_BOX (buttons), np->play_button);
 	gtk_box_append (GTK_BOX (buttons), action_button_new ("media-skip-forward-symbolic", "app.play-next", _("Next"), FALSE));
-	gtk_box_append (GTK_BOX (buttons), action_button_new ("media-playlist-repeat-symbolic", "app.play-repeat", _("Repeat"), TRUE));
+	rb_header_setup_repeat_button (GTK_BUTTON (repeat));
+	gtk_widget_add_css_class (repeat, "circular");
+	gtk_widget_set_valign (repeat, GTK_ALIGN_CENTER);
+	gtk_box_append (GTK_BOX (buttons), repeat);
 	gtk_box_append (GTK_BOX (np->controls), buttons);
 }
 

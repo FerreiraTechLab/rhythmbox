@@ -76,8 +76,15 @@ void		rb_source_toolbar_add_search_entry	(RBSourceToolbar *toolbar,
 void		rb_source_toolbar_clear_search_entry	(RBSourceToolbar *toolbar);
 
 #if GTK_MAJOR_VERSION >= 4
+GtkWidget *	rb_source_toolbar_find_bound_button	(RBSourceToolbar *toolbar,
+							 const char *key,
+							 const char *name);
 void		rb_source_toolbar_add_end_widget	(RBSourceToolbar *toolbar,
 							 GtkWidget *widget);
+void		rb_source_toolbar_add_view_switcher	(RBSourceToolbar *toolbar,
+							 GtkStack *stack,
+							 GtkStackPage *grid,
+							 GtkStackPage *list);
 #endif
 
 G_END_DECLS

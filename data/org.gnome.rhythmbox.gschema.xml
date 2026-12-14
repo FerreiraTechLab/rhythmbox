@@ -240,7 +240,7 @@
     <key name="play-order" type="s">
       <default>'linear'</default>
       <summary>Order to play songs in</summary>
-      <description>Value identifies the order songs are played in. Legal values are: "linear", "shuffle", "random-equal-weights", "random-by-age", "random-by-rating".</description>
+      <description>Order songs are played in, including looping and single-track repeat. Plugins can register additional play orders.</description>
     </key>
     <key name="volume" type="d">
       <default>1.0</default>

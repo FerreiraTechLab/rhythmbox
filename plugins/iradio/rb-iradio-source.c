@@ -53,6 +53,9 @@
 #include "rb-cut-and-paste-code.h"
 #include "rb-source-search-basic.h"
 #include "rb-source-toolbar.h"
+#if GTK_MAJOR_VERSION >= 4
+#include "rb-media-grid.h"
+#endif
 #include "rb-builder-helpers.h"
 #include "rb-tree-dnd.h"
 #include "rb-application.h"
@@ -136,6 +139,9 @@ struct RBIRadioSourcePrivate
 	RhythmDB *db;
 
 	RBSourceToolbar *toolbar;
+#if GTK_MAJOR_VERSION >= 4
+	RBMediaGrid *stations_grid;
+#endif
 	RBPropertyView *genres;
 	RBEntryView *stations;
 	gboolean setting_new_query;
@@ -275,6 +281,36 @@ rb_iradio_source_dispose (GObject *object)
 	G_OBJECT_CLASS (rb_iradio_source_parent_class)->dispose (object);
 }
 
+#if GTK_MAJOR_VERSION >= 4
+static void
+station_card_activated_cb (RBMediaGrid *grid, RhythmDBEntry *entry, RBIRadioSource *source)
+{
+	rb_entry_view_select_entry (source->priv->stations, entry);
+	g_signal_emit_by_name (source->priv->stations, "entry-activated", entry);
+}
+
+static GtkWidget *
+create_station_views (RBIRadioSource *source, GtkWidget *list)
+{
+	GtkWidget *stack = gtk_stack_new ();
+	GtkStackPage *grid_page;
+	GtkStackPage *list_page;
+
+	gtk_stack_set_hhomogeneous (GTK_STACK (stack), FALSE);
+	gtk_stack_set_vhomogeneous (GTK_STACK (stack), FALSE);
+	gtk_widget_set_hexpand (stack, TRUE);
+	gtk_widget_set_vexpand (stack, TRUE);
+	source->priv->stations_grid = rb_media_grid_new (RHYTHMDB_PROP_GENRE, "network-wireless-symbolic",
+							 _("No radio stations found"));
+	grid_page = gtk_stack_add_titled (GTK_STACK (stack), GTK_WIDGET (source->priv->stations_grid), "stations", _("Grid"));
+	list_page = gtk_stack_add_titled (GTK_STACK (stack), list, "list", _("List"));
+	rb_source_toolbar_add_view_switcher (source->priv->toolbar, GTK_STACK (stack), grid_page, list_page);
+	g_signal_connect_object (source->priv->stations_grid, "entry-activated",
+				 G_CALLBACK (station_card_activated_cb), source, 0);
+	return stack;
+}
+#endif
+
 static void
 rb_iradio_source_constructed (GObject *object)
 {
@@ -397,7 +433,11 @@ rb_iradio_source_constructed (GObject *object)
 	gtk_grid_set_row_spacing (GTK_GRID (grid), 6);
 	gtk_widget_set_margin_top (GTK_WIDGET (grid), 6);
 	gtk_grid_attach (GTK_GRID (grid), GTK_WIDGET (source->priv->toolbar), 0, 0, 1, 1);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_grid_attach (GTK_GRID (grid), create_station_views (source, paned), 0, 1, 1, 1);
+#else
 	gtk_grid_attach (GTK_GRID (grid), paned, 0, 1, 1, 1);
+#endif
 
 #if GTK_MAJOR_VERSION >= 4
 	gtk_widget_set_vexpand (grid, TRUE);
@@ -894,6 +934,9 @@ rb_iradio_source_do_query (RBIRadioSource *source)
 
 	rb_entry_view_set_model (source->priv->stations, station_query_model);
 	g_object_set (source, "query-model", station_query_model, NULL);
+#if GTK_MAJOR_VERSION >= 4
+	rb_media_grid_set_model (source->priv->stations_grid, station_query_model);
+#endif
 
 	g_object_unref (genre_query_model);
 	g_object_unref (station_query_model);

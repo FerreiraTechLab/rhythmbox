@@ -4859,3 +4859,35 @@ msgstr "Repetir"
 
 #~ msgid "Access key:"
 #~ msgstr "Chave de acesso:"
+
+#: podcast/rb-podcast-source.c plugins/iradio/rb-iradio-source.c
+msgid "Grid"
+msgstr "Grade"
+
+#: podcast/rb-podcast-source.c plugins/iradio/rb-iradio-source.c
+msgid "List"
+msgstr "Lista"
+
+#: podcast/rb-podcast-source.c
+msgid "Back to podcasts"
+msgstr "Voltar aos podcasts"
+
+#: podcast/rb-podcast-source.c
+msgid "No podcasts found"
+msgstr "Nenhum podcast encontrado"
+
+#: plugins/iradio/rb-iradio-source.c
+msgid "No radio stations found"
+msgstr "Nenhuma estação de rádio encontrada"
+
+#: widgets/rb-header.c
+msgid "Repeat off"
+msgstr "Repetição desativada"
+
+#: widgets/rb-header.c
+msgid "Repeat track"
+msgstr "Repetir faixa"
+
+#: widgets/rb-header.c
+msgid "Repeat playlist"
+msgstr "Repetir playlist"

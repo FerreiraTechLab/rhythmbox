@@ -573,6 +573,55 @@ rb_header_constructed (GObject *object)
 }
 
 #if GTK_MAJOR_VERSION >= 4
+static void
+repeat_button_state_changed_cb (GAction *action, GParamSpec *pspec, GtkButton *button)
+{
+	GVariant *state = g_action_get_state (action);
+	RBShellPlayerRepeatMode mode = g_variant_get_int32 (state);
+	GtkWidget *widget = GTK_WIDGET (button);
+	GtkWidget *dot = g_object_get_data (G_OBJECT (button), "repeat-dot");
+	const char *label;
+
+	g_variant_unref (state);
+	gtk_widget_set_visible (dot, mode == RB_SHELL_PLAYER_REPEAT_TRACK);
+
+	if (mode == RB_SHELL_PLAYER_REPEAT_NONE) {
+		gtk_widget_remove_css_class (widget, "repeat-active");
+		label = _("Repeat off");
+	} else {
+		gtk_widget_add_css_class (widget, "repeat-active");
+		label = (mode == RB_SHELL_PLAYER_REPEAT_TRACK) ? _("Repeat track") : _("Repeat playlist");
+	}
+
+	gtk_widget_set_tooltip_text (widget, label);
+	gtk_accessible_update_property (GTK_ACCESSIBLE (widget), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+}
+
+void
+rb_header_setup_repeat_button (GtkButton *button)
+{
+	GtkWidget *overlay = gtk_overlay_new ();
+	GtkWidget *icon = gtk_image_new_from_icon_name ("media-playlist-repeat-symbolic");
+	GtkWidget *dot = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	GAction *action = g_action_map_lookup_action (G_ACTION_MAP (g_application_get_default ()),
+						     "play-repeat-cycle");
+
+	gtk_image_set_pixel_size (GTK_IMAGE (icon), 16);
+	gtk_overlay_set_child (GTK_OVERLAY (overlay), icon);
+	gtk_widget_add_css_class (dot, "repeat-track-dot");
+	gtk_widget_set_halign (dot, GTK_ALIGN_CENTER);
+	gtk_widget_set_valign (dot, GTK_ALIGN_CENTER);
+	gtk_widget_set_can_target (dot, FALSE);
+	gtk_overlay_add_overlay (GTK_OVERLAY (overlay), dot);
+	gtk_button_set_child (button, overlay);
+
+	g_object_set_data (G_OBJECT (button), "repeat-dot", dot);
+	gtk_widget_add_css_class (GTK_WIDGET (button), "flat");
+	gtk_actionable_set_action_name (GTK_ACTIONABLE (button), "app.play-repeat-cycle");
+	g_signal_connect_object (action, "notify::state", G_CALLBACK (repeat_button_state_changed_cb), button, 0);
+	repeat_button_state_changed_cb (action, NULL, button);
+}
+
 void
 rb_header_set_playback_controls (RBHeader *header, GtkWidget *transport, GtkWidget *modes)
 {

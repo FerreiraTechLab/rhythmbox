@@ -420,6 +420,30 @@ get_end_box (RBSourceToolbar *toolbar)
 	return toolbar->priv->end_box;
 }
 
+static GtkWidget *
+find_bound_button (GtkWidget *widget, const char *key, const char *name)
+{
+	GtkWidget *child;
+
+	if (g_strcmp0 (g_object_get_data (G_OBJECT (widget), key), name) == 0)
+		return widget;
+
+	for (child = gtk_widget_get_first_child (widget); child != NULL; child = gtk_widget_get_next_sibling (child)) {
+		GtkWidget *found = find_bound_button (child, key, name);
+		if (found != NULL)
+			return found;
+	}
+	return NULL;
+}
+
+GtkWidget *
+rb_source_toolbar_find_bound_button (RBSourceToolbar *toolbar, const char *key, const char *name)
+{
+	if (toolbar->priv->button_bar == NULL)
+		return NULL;
+	return find_bound_button (toolbar->priv->button_bar, key, name);
+}
+
 /**
  * rb_source_toolbar_add_end_widget:
  * @toolbar: a #RBSourceToolbar
@@ -431,6 +455,23 @@ void
 rb_source_toolbar_add_end_widget (RBSourceToolbar *toolbar, GtkWidget *widget)
 {
 	gtk_box_append (GTK_BOX (get_end_box (toolbar)), widget);
+}
+
+void
+rb_source_toolbar_add_view_switcher (RBSourceToolbar *toolbar,
+				    GtkStack *stack,
+				    GtkStackPage *grid,
+				    GtkStackPage *list)
+{
+	GtkWidget *switcher = gtk_stack_switcher_new ();
+
+	gtk_stack_page_set_icon_name (grid, "view-grid-symbolic");
+	gtk_stack_page_set_icon_name (list, "view-list-symbolic");
+	gtk_stack_switcher_set_stack (GTK_STACK_SWITCHER (switcher), stack);
+	gtk_widget_add_css_class (switcher, "linked");
+	gtk_widget_add_css_class (switcher, "view-switcher");
+	gtk_widget_set_valign (switcher, GTK_ALIGN_CENTER);
+	rb_source_toolbar_add_end_widget (toolbar, switcher);
 }
 #endif
 

@@ -736,11 +736,12 @@ get_playback_status (RBMprisPlugin *plugin)
 static GVariant *
 get_loop_status (RBMprisPlugin *plugin)
 {
-	gboolean loop = FALSE;
-	rb_shell_player_get_playback_state (plugin->player, NULL, &loop);
-	if (loop) {
+	switch (rb_shell_player_get_repeat_mode (plugin->player)) {
+	case RB_SHELL_PLAYER_REPEAT_TRACK:
+		return g_variant_new_string ("Track");
+	case RB_SHELL_PLAYER_REPEAT_PLAYLIST:
 		return g_variant_new_string ("Playlist");
-	} else {
+	default:
 		return g_variant_new_string ("None");
 	}
 }
@@ -902,21 +903,15 @@ set_player_property (GDBusConnection *connection,
 	}
 
 	if (g_strcmp0 (property_name, "LoopStatus") == 0) {
-		gboolean shuffle;
-		gboolean repeat;
+		RBShellPlayerRepeatMode mode = RB_SHELL_PLAYER_REPEAT_NONE;
 		const char *status;
 
-		rb_shell_player_get_playback_state (plugin->player, &shuffle, &repeat);
-
 		status = g_variant_get_string (value, NULL);
-		if (g_strcmp0 (status, "None") == 0) {
-			repeat = FALSE;
-		} else if (g_strcmp0 (status, "Playlist") == 0) {
-			repeat = TRUE;
-		} else {
-			repeat = FALSE;
-		}
-		rb_shell_player_set_playback_state (plugin->player, shuffle, repeat);
+		if (g_strcmp0 (status, "Playlist") == 0)
+			mode = RB_SHELL_PLAYER_REPEAT_PLAYLIST;
+		else if (g_strcmp0 (status, "Track") == 0)
+			mode = RB_SHELL_PLAYER_REPEAT_TRACK;
+		rb_shell_player_set_repeat_mode (plugin->player, mode);
 		return TRUE;
 	} else if (g_strcmp0 (property_name, "Rate") == 0) {
 		/* not supported */

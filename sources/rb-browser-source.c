@@ -141,6 +141,7 @@ struct RBBrowserSourcePrivate
 #if GTK_MAJOR_VERSION >= 4
 	GtkWidget *popover;
 	GtkWidget *view_stack;
+	gboolean album_playback;
 	RBAlbumView *albums;
 	GtkWidget *grid_button;
 	GtkWidget *list_button;
@@ -316,10 +317,6 @@ browser_input_model_cb (RBLibraryBrowser *browser, GParamSpec *pspec, RBBrowserS
 static void
 album_activated_cb (RBAlbumView *view, const char *album, RBBrowserSource *source)
 {
-	GList selection = { (gpointer) album, NULL, NULL };
-
-	rb_library_browser_reset (source->priv->browser);
-	rb_library_browser_set_selection (source->priv->browser, RHYTHMDB_PROP_ALBUM, &selection);
 	rb_album_view_show_album (view, album);
 }
 
@@ -329,7 +326,6 @@ leave_album (RBBrowserSource *source)
 	if (source->priv->albums == NULL || rb_album_view_get_album (source->priv->albums) == NULL)
 		return;
 
-	rb_library_browser_reset (source->priv->browser);
 	rb_album_view_show_grid (source->priv->albums);
 }
 
@@ -344,7 +340,11 @@ album_entry_activated_cb (RBAlbumView *view, RhythmDBEntry *entry, RBBrowserSour
 {
 	RBShell *shell;
 	RBShellPlayer *player;
+	RhythmDBQueryModel *model = rb_album_view_create_track_model (view);
 
+	source->priv->album_playback = TRUE;
+	g_object_set (source, "query-model", model, NULL);
+	g_object_unref (model);
 	g_object_get (source, "shell", &shell, NULL);
 	g_object_get (shell, "shell-player", &player, NULL);
 	rb_shell_player_play_entry (player, entry, RB_SOURCE (source));
@@ -359,23 +359,11 @@ view_mode_changed_cb (GtkToggleButton *button, GParamSpec *pspec, RBBrowserSourc
 
 	if (!grid)
 		gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (source->priv->list_button), TRUE);
-	gtk_stack_set_visible_child_name (GTK_STACK (source->priv->view_stack), grid ? "albums" : "songs");
-}
-
-static GtkWidget *
-find_bound_button (GtkWidget *widget, const char *key, const char *name)
-{
-	GtkWidget *child;
-
-	if (g_strcmp0 (g_object_get_data (G_OBJECT (widget), key), name) == 0)
-		return widget;
-
-	for (child = gtk_widget_get_first_child (widget); child != NULL; child = gtk_widget_get_next_sibling (child)) {
-		GtkWidget *found = find_bound_button (child, key, name);
-		if (found != NULL)
-			return found;
+	if (!grid && source->priv->album_playback) {
+		source->priv->album_playback = FALSE;
+		rb_browser_source_browser_changed_cb (source->priv->browser, NULL, source);
 	}
-	return NULL;
+	gtk_stack_set_visible_child_name (GTK_STACK (source->priv->view_stack), grid ? "albums" : "songs");
 }
 
 static GtkWidget *
@@ -418,13 +406,13 @@ create_view_switcher (RBBrowserSource *source)
 	/* the artist/album browser and its filters are only part of the song list;
 	 * the album grid has its own back button instead.
 	 */
-	browse_button = find_bound_button (GTK_WIDGET (source->priv->toolbar), "rb-property-bind", "show-browser");
+	browse_button = rb_source_toolbar_find_bound_button (source->priv->toolbar, "rb-property-bind", "show-browser");
 	if (browse_button != NULL) {
 		g_object_bind_property (source->priv->grid_button, "active",
 					browse_button, "visible",
 					G_BINDING_INVERT_BOOLEAN | G_BINDING_SYNC_CREATE);
 	}
-	browse_button = find_bound_button (GTK_WIDGET (source->priv->toolbar), "rb-signal-bind", "reset-filters");
+	browse_button = rb_source_toolbar_find_bound_button (source->priv->toolbar, "rb-signal-bind", "reset-filters");
 	if (browse_button != NULL) {
 		g_object_bind_property (source->priv->grid_button, "active",
 					browse_button, "visible",
@@ -638,6 +626,8 @@ rb_browser_source_constructed (GObject *object)
 	g_signal_connect_object (source->priv->browser, "notify::input-model", G_CALLBACK (browser_input_model_cb), source, 0);
 
 	source->priv->view_stack = gtk_stack_new ();
+	gtk_stack_set_hhomogeneous (GTK_STACK (source->priv->view_stack), FALSE);
+	gtk_stack_set_vhomogeneous (GTK_STACK (source->priv->view_stack), FALSE);
 	gtk_stack_set_transition_type (GTK_STACK (source->priv->view_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
 	gtk_widget_set_vexpand (source->priv->view_stack, TRUE);
 	gtk_widget_set_hexpand (source->priv->view_stack, TRUE);
@@ -678,6 +668,9 @@ rb_browser_source_constructed (GObject *object)
 				      FALSE);
 
 	source->priv->cached_all_query = rhythmdb_query_model_new_empty (source->priv->db);
+#if GTK_MAJOR_VERSION >= 4
+	rb_album_view_set_base_model (source->priv->albums, source->priv->cached_all_query);
+#endif
 	rb_browser_source_populate (source);
 
 	builder = rb_builder_load ("browser-popup.ui", NULL);
@@ -1019,7 +1012,12 @@ rb_browser_source_browser_changed_cb (RBLibraryBrowser *browser,
 
 	g_object_get (browser, "output-model", &query_model, NULL);
 	rb_entry_view_set_model (source->priv->songs, query_model);
+#if GTK_MAJOR_VERSION >= 4
+	if (!source->priv->album_playback)
+		g_object_set (source, "query-model", query_model, NULL);
+#else
 	g_object_set (source, "query-model", query_model, NULL);
+#endif
 	g_object_unref (query_model);
 
 	rb_source_notify_filter_changed (RB_SOURCE (source));

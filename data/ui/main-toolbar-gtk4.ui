@@ -71,19 +71,7 @@
       </object>
     </child>
     <child>
-      <object class="GtkToggleButton" id="repeat-button">
-        <property name="action-name">app.play-repeat</property>
-        <property name="tooltip-text" translatable="yes">Repeat</property>
-        <style>
-          <class name="flat"/>
-        </style>
-        <child>
-          <object class="GtkImage">
-            <property name="icon-name">media-playlist-repeat-symbolic</property>
-            <property name="pixel-size">16</property>
-          </object>
-        </child>
-      </object>
+      <object class="GtkButton" id="repeat-button"/>
     </child>
   </object>
 </interface>

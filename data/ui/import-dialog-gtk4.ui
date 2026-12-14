@@ -1,35 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interface>
-  <requires lib="gtk" version="4.0" />
+  <requires lib="gtk" version="4.8"/>
   <object class="GtkGrid" id="import-dialog">
-    <property name="margin_top">6</property>
-    <property name="row_spacing">6</property>
+    <property name="margin-top">8</property>
+    <property name="margin-bottom">8</property>
+    <property name="margin-start">8</property>
+    <property name="margin-end">8</property>
+    <property name="row-spacing">8</property>
     <child>
-      <object class="GtkGrid" id="file-button-container">
-        <property name="halign">center</property>
-        <property name="column_spacing">6</property>
+      <object class="GtkBox">
+        <property name="orientation">vertical</property>
+        <property name="spacing">6</property>
+        <property name="hexpand">1</property>
         <child>
-          <object class="GtkLabel" id="instructions">
-            <property name="label" translatable="1">Select a location containing music to add to your library:</property>
+          <object class="GtkLabel">
+            <property name="label" translatable="yes">Select a location containing music to add to your library:</property>
             <property name="wrap">1</property>
-            <property name="max_width_chars">36</property>
-            <property name="xalign">1</property>
-            <layout>
-              <property name="column">0</property>
-              <property name="row">0</property>
-            </layout>
+            <property name="wrap-mode">word-char</property>
+            <property name="xalign">0</property>
           </object>
         </child>
         <child>
-          <object class="GtkButton" id="file-chooser-button">
-            <property name="width_request">220</property>
-            <property name="visible">True</property>
-            <property name="can_focus">False</property>
-            <layout>
-              <property name="column">1</property>
-              <property name="row">0</property>
-            </layout>
-          </object>
+          <object class="GtkButton" id="file-chooser-button"/>
         </child>
         <layout>
           <property name="column">0</property>
@@ -38,43 +30,15 @@
       </object>
     </child>
     <child>
-      <object class="GtkGrid" id="import-button-container">
-        <property name="halign">center</property>
-        <property name="column_spacing">6</property>
-        <child>
-          <object class="GtkButton" id="import-button">
-            <property name="label" translatable="1">Import</property>
-            <property name="focusable">1</property>
-            <property name="receives_default">1</property>
-            <layout>
-              <property name="column">1</property>
-              <property name="row">0</property>
-            </layout>
+      <object class="GtkCheckButton" id="copy-check">
+        <property name="child">
+          <object class="GtkLabel">
+            <property name="label" translatable="yes">Copy files that are outside the music library</property>
+            <property name="wrap">1</property>
+            <property name="wrap-mode">word-char</property>
+            <property name="xalign">0</property>
           </object>
-        </child>
-        <child>
-          <object class="GtkButton" id="close-button">
-            <property name="label" translatable="1">Close</property>
-            <property name="focusable">1</property>
-            <property name="receives_default">1</property>
-            <layout>
-              <property name="column">2</property>
-              <property name="row">0</property>
-            </layout>
-          </object>
-        </child>
-        <child>
-          <object class="GtkCheckButton" id="copy-check">
-            <property name="label" translatable="1">Copy files that are outside the music library</property>
-            <property name="focusable">1</property>
-            <property name="halign">center</property>
-            <layout>
-              <property name="column">1</property>
-              <property name="row">1</property>
-              <property name="column-span">2</property>
-            </layout>
-          </object>
-        </child>
+        </property>
         <layout>
           <property name="column">0</property>
           <property name="row">1</property>
@@ -82,33 +46,18 @@
       </object>
     </child>
     <child>
-      <object class="GtkGrid" id="info-bar-container">
+      <object class="GtkBox">
+        <property name="spacing">6</property>
         <child>
-          <placeholder />
+          <object class="GtkButton" id="import-button">
+            <property name="label" translatable="yes">Import</property>
+            <property name="hexpand">1</property>
+          </object>
         </child>
         <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
+          <object class="GtkButton" id="close-button">
+            <property name="label" translatable="yes">Close</property>
+          </object>
         </child>
         <layout>
           <property name="column">0</property>
@@ -117,39 +66,20 @@
       </object>
     </child>
     <child>
-      <object class="GtkGrid" id="entry-view-container">
-        <property name="hexpand">1</property>
-        <property name="vexpand">1</property>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
-        <child>
-          <placeholder />
-        </child>
+      <object class="GtkGrid" id="info-bar-container">
         <layout>
           <property name="column">0</property>
           <property name="row">3</property>
+        </layout>
+      </object>
+    </child>
+    <child>
+      <object class="GtkGrid" id="entry-view-container">
+        <property name="hexpand">1</property>
+        <property name="vexpand">1</property>
+        <layout>
+          <property name="column">0</property>
+          <property name="row">4</property>
         </layout>
       </object>
     </child>

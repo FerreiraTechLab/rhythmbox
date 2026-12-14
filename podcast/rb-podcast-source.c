@@ -68,6 +68,10 @@
 #include "rb-source-toolbar.h"
 #include "rb-builder-helpers.h"
 #include "rb-application.h"
+#if GTK_MAJOR_VERSION >= 4
+#include "rb-album-view.h"
+#include "rb-media-grid.h"
+#endif
 
 #define RESPONSE_REMOVEFILEONLY 1
 
@@ -78,6 +82,9 @@ static void podcast_feed_properties_action_cb (GSimpleAction *, GVariant *, gpoi
 static void podcast_feed_update_action_cb (GSimpleAction *, GVariant *, gpointer);
 static void podcast_feed_update_all_action_cb (GSimpleAction *, GVariant *, gpointer);
 static void podcast_feed_delete_action_cb (GSimpleAction *, GVariant *, gpointer);
+#if GTK_MAJOR_VERSION >= 4
+static void podcast_enable_feed_drop (GtkWidget *widget, RBPodcastSource *source);
+#endif
 
 struct _RBPodcastSourcePrivate
 {
@@ -110,6 +117,12 @@ struct _RBPodcastSourcePrivate
 	GtkWidget *feed_popover;
 	GtkWidget *episode_popover;
 	GCancellable *clipboard_read;
+	GtkStack *view_stack;
+	RBMediaGrid *feeds_grid;
+	GtkWidget *feed_header;
+	GtkWidget *feed_cover;
+	GtkLabel *feed_title;
+	gboolean show_browser;
 #endif
 };
 
@@ -228,7 +241,11 @@ construct_query_from_selection (RBPodcastSource *source)
 	GPtrArray *query;
 	query = rhythmdb_query_copy (source->priv->base_query);
 
-	if (source->priv->search_query) {
+	if (source->priv->search_query
+#if GTK_MAJOR_VERSION >= 4
+	    && (source->priv->feed_header == NULL || !gtk_widget_get_visible (source->priv->feed_header))
+#endif
+	   ) {
 		rhythmdb_query_append (source->priv->db,
 				       query,
 				       RHYTHMDB_QUERY_SUBQUERY,
@@ -318,6 +335,14 @@ rb_podcast_source_do_query (RBPodcastSource *source, gboolean feed_query)
 					     RHYTHMDB_QUERY_RESULTS (query_model),
 					     query);
 
+#if GTK_MAJOR_VERSION >= 4
+	if (source->priv->feeds_grid != NULL &&
+	    gtk_stack_get_visible_child (source->priv->view_stack) == GTK_WIDGET (source->priv->feeds_grid)) {
+		rb_media_grid_set_feed_matches (source->priv->feeds_grid,
+					       source->priv->search_query ? query_model : NULL);
+	}
+#endif
+
 	rhythmdb_query_free (query);
 
 	g_object_unref (query_model);
@@ -331,6 +356,13 @@ feed_select_change_cb (RBPropertyView *propview,
 	if (rb_string_list_equal (feeds, source->priv->selected_feeds))
 		return;
 
+#if GTK_MAJOR_VERSION >= 4
+	if (source->priv->feed_header != NULL && gtk_widget_get_visible (source->priv->feed_header) &&
+	    (feeds == NULL || feeds->next != NULL ||
+	     g_strcmp0 (feeds->data, g_object_get_data (G_OBJECT (source->priv->feed_header), "feed-location")) != 0))
+		gtk_widget_set_visible (source->priv->feed_header, FALSE);
+#endif
+
 	if (source->priv->selected_feeds) {
 		g_list_foreach (source->priv->selected_feeds, (GFunc) g_free, NULL);
 	        g_list_free (source->priv->selected_feeds);
@@ -343,6 +375,102 @@ feed_select_change_cb (RBPropertyView *propview,
 }
 
 #if GTK_MAJOR_VERSION >= 4
+static void
+podcast_grid_back_cb (GtkButton *button, RBPodcastSource *source)
+{
+	gtk_stack_set_visible_child (source->priv->view_stack, GTK_WIDGET (source->priv->feeds_grid));
+}
+
+static void
+podcast_feed_header_changed_cb (GtkWidget *header, GParamSpec *pspec, RBPodcastSource *source)
+{
+	gtk_widget_set_visible (GTK_WIDGET (source->priv->feeds),
+				source->priv->show_browser && !gtk_widget_get_visible (header));
+}
+
+static void
+podcast_view_changed_cb (GtkStack *stack, GParamSpec *pspec, RBPodcastSource *source)
+{
+	if (gtk_stack_get_visible_child (stack) == GTK_WIDGET (source->priv->feeds_grid)) {
+		gboolean had_selection = source->priv->selected_feeds != NULL;
+
+		gtk_widget_set_visible (source->priv->feed_header, FALSE);
+		rb_property_view_set_selection (source->priv->feeds, NULL);
+		if (!had_selection)
+			rb_podcast_source_do_query (source, TRUE);
+	}
+}
+
+static void
+podcast_grid_activate_cb (RBMediaGrid *grid, RhythmDBEntry *entry, RBPodcastSource *source)
+{
+	const char *location = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_LOCATION);
+	GList selected = { (gpointer) location, NULL, NULL };
+	GdkTexture *cover;
+
+	cover = rb_media_grid_load_feed_cover (grid, entry, 64);
+	rb_album_cover_set_texture (source->priv->feed_cover, cover);
+	g_clear_object (&cover);
+	gtk_label_set_text (source->priv->feed_title, rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_TITLE));
+	g_object_set_data_full (G_OBJECT (source->priv->feed_header), "feed-location", g_strdup (location), g_free);
+	gtk_widget_set_visible (source->priv->feed_header, TRUE);
+	gtk_stack_set_visible_child_name (source->priv->view_stack, "episodes");
+	rb_property_view_set_selection (source->priv->feeds, &selected);
+	feed_select_change_cb (source->priv->feeds, &selected, source);
+}
+
+static GtkWidget *
+podcast_create_grid (RBPodcastSource *source)
+{
+	GtkWidget *episodes = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6);
+	GtkWidget *back = gtk_button_new_from_icon_name ("go-previous-symbolic");
+	GtkStackPage *grid_page;
+	GtkStackPage *list_page;
+	RhythmDBQueryModel *feeds;
+
+	source->priv->view_stack = GTK_STACK (gtk_stack_new ());
+	gtk_stack_set_hhomogeneous (source->priv->view_stack, FALSE);
+	gtk_stack_set_vhomogeneous (source->priv->view_stack, FALSE);
+	gtk_widget_set_vexpand (GTK_WIDGET (source->priv->view_stack), TRUE);
+	gtk_widget_set_hexpand (GTK_WIDGET (source->priv->view_stack), TRUE);
+	source->priv->feeds_grid = rb_media_grid_new (RHYTHMDB_PROP_ARTIST, "audio-input-microphone-symbolic",
+						     _("No podcasts found"));
+	grid_page = gtk_stack_add_titled (source->priv->view_stack, GTK_WIDGET (source->priv->feeds_grid), "feeds", _("Grid"));
+
+	source->priv->feed_header = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
+	gtk_widget_add_css_class (source->priv->feed_header, "feed-header");
+	gtk_widget_set_visible (source->priv->feed_header, FALSE);
+	gtk_widget_set_valign (back, GTK_ALIGN_CENTER);
+	gtk_widget_set_tooltip_text (back, _("Back to podcasts"));
+	gtk_box_append (GTK_BOX (source->priv->feed_header), back);
+	source->priv->feed_cover = rb_album_cover_new (64);
+	rb_album_cover_set_icon (source->priv->feed_cover, "audio-input-microphone-symbolic");
+	gtk_box_append (GTK_BOX (source->priv->feed_header), source->priv->feed_cover);
+	source->priv->feed_title = GTK_LABEL (gtk_label_new (NULL));
+	gtk_widget_add_css_class (GTK_WIDGET (source->priv->feed_title), "title-3");
+	gtk_label_set_ellipsize (source->priv->feed_title, PANGO_ELLIPSIZE_END);
+	gtk_box_append (GTK_BOX (source->priv->feed_header), GTK_WIDGET (source->priv->feed_title));
+	gtk_box_append (GTK_BOX (episodes), source->priv->feed_header);
+	gtk_widget_set_vexpand (source->priv->paned, TRUE);
+	gtk_box_append (GTK_BOX (episodes), source->priv->paned);
+	list_page = gtk_stack_add_titled (source->priv->view_stack, episodes, "episodes", _("List"));
+	rb_source_toolbar_add_view_switcher (source->priv->toolbar, source->priv->view_stack, grid_page, list_page);
+	g_signal_connect_object (back, "clicked", G_CALLBACK (podcast_grid_back_cb), source, 0);
+	g_signal_connect_object (source->priv->feed_header, "notify::visible",
+				 G_CALLBACK (podcast_feed_header_changed_cb), source, 0);
+	g_signal_connect_object (source->priv->view_stack, "notify::visible-child", G_CALLBACK (podcast_view_changed_cb), source, 0);
+	g_signal_connect_object (source->priv->feeds_grid, "entry-activated", G_CALLBACK (podcast_grid_activate_cb), source, 0);
+	podcast_enable_feed_drop (GTK_WIDGET (source->priv->feeds_grid), source);
+	feeds = rhythmdb_query_model_new (source->priv->db, NULL,
+					(GCompareDataFunc) rhythmdb_query_model_title_sort_func, NULL, NULL, FALSE);
+	rhythmdb_do_full_query_async (source->priv->db, RHYTHMDB_QUERY_RESULTS (feeds),
+				      RHYTHMDB_QUERY_PROP_EQUALS, RHYTHMDB_PROP_TYPE, RHYTHMDB_ENTRY_TYPE_PODCAST_FEED,
+				      RHYTHMDB_QUERY_END);
+	rb_media_grid_set_model (source->priv->feeds_grid, feeds);
+	g_object_unref (feeds);
+	return GTK_WIDGET (source->priv->view_stack);
+}
+
 static gboolean
 podcast_drop_text (const char *format, const char *text, gpointer data)
 {
@@ -414,6 +542,11 @@ podcast_add_dialog_closed_cb (RBPodcastAddDialog *dialog, RBPodcastSource *sourc
 	gtk_widget_set_margin_top (GTK_WIDGET (source->priv->grid), 6);
 	gtk_widget_hide (source->priv->add_dialog);
 	gtk_widget_show (GTK_WIDGET (source->priv->toolbar));
+#if GTK_MAJOR_VERSION >= 4
+	if (source->priv->view_stack != NULL)
+		gtk_widget_show (GTK_WIDGET (source->priv->view_stack));
+	else
+#endif
 	gtk_widget_show (source->priv->paned);
 }
 
@@ -522,6 +655,11 @@ podcast_add_action_cb (GSimpleAction *action, GVariant *parameter, gpointer data
 	g_object_unref (query_model);
 
 	gtk_widget_set_margin_top (GTK_WIDGET (source->priv->grid), 0);
+#if GTK_MAJOR_VERSION >= 4
+	if (source->priv->view_stack != NULL)
+		gtk_widget_hide (GTK_WIDGET (source->priv->view_stack));
+	else
+#endif
 	gtk_widget_hide (source->priv->paned);
 	gtk_widget_hide (GTK_WIDGET (source->priv->toolbar));
 	gtk_widget_show (source->priv->add_dialog);
@@ -1302,6 +1440,13 @@ impl_search (RBSource *asource, RBSourceSearch *search, const char *cur_text, co
 		source->priv->search_query = NULL;
 	}
 	source->priv->search_query = rb_source_search_create_query (search, source->priv->db, new_text);
+#if GTK_MAJOR_VERSION >= 4
+	if (source->priv->feed_header != NULL && gtk_widget_get_visible (source->priv->feed_header) &&
+	    g_strcmp0 (cur_text, new_text) != 0) {
+		gtk_widget_set_visible (source->priv->feed_header, FALSE);
+		gtk_stack_set_visible_child (source->priv->view_stack, GTK_WIDGET (source->priv->feeds_grid));
+	}
+#endif
 	rb_podcast_source_do_query (source, TRUE);
 
 	rb_source_notify_filter_changed (RB_SOURCE (source));
@@ -1400,6 +1545,9 @@ impl_set_property (GObject *object, guint prop_id, const GValue *value, GParamSp
 		source->priv->show_all_feeds = g_value_get_boolean (value);
 		break;
 	case PROP_SHOW_BROWSER:
+#if GTK_MAJOR_VERSION >= 4
+		source->priv->show_browser = g_value_get_boolean (value);
+#endif
 		gtk_widget_set_visible (GTK_WIDGET (source->priv->feeds), g_value_get_boolean (value));
 		break;
 	default:
@@ -1424,7 +1572,11 @@ impl_get_property (GObject *object, guint prop_id, GValue *value, GParamSpec *ps
 		g_value_set_boolean (value, source->priv->show_all_feeds);
 		break;
 	case PROP_SHOW_BROWSER:
+#if GTK_MAJOR_VERSION >= 4
+		g_value_set_boolean (value, source->priv->show_browser);
+#else
 		g_value_set_boolean (value, gtk_widget_get_visible (GTK_WIDGET (source->priv->feeds)));
+#endif
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
@@ -1717,6 +1869,11 @@ impl_constructed (GObject *object)
 	gtk_grid_set_column_spacing (GTK_GRID (source->priv->grid), 6);
 	gtk_grid_set_row_spacing (GTK_GRID (source->priv->grid), 6);
 	gtk_grid_attach (GTK_GRID (source->priv->grid), GTK_WIDGET (source->priv->toolbar), 0, 0, 1, 1);
+#if GTK_MAJOR_VERSION >= 4
+	if (source->priv->show_all_feeds)
+		gtk_grid_attach (GTK_GRID (source->priv->grid), podcast_create_grid (source), 0, 1, 1, 1);
+	else
+#endif
 	gtk_grid_attach (GTK_GRID (source->priv->grid), source->priv->paned, 0, 1, 1, 1);
 
 #if GTK_MAJOR_VERSION >= 4

@@ -126,6 +126,12 @@ struct _RBAutoPlaylistSourcePrivate
 	RhythmDBQuery *search_query;
 	GMenu *search_popup;
 	GAction *search_action;
+#if GTK_MAJOR_VERSION >= 4
+	GtkMenuButton *filter_button;
+	GtkWidget *active_filters;
+	GtkLabel *filter_summary;
+	const char *empty_message;
+#endif
 };
 
 G_DEFINE_TYPE (RBAutoPlaylistSource, rb_auto_playlist_source, RB_TYPE_PLAYLIST_SOURCE)
@@ -368,6 +374,15 @@ rb_auto_playlist_source_set_property (GObject *object,
 
 	switch (prop_id) {
 	case PROP_SHOW_BROWSER:
+#if GTK_MAJOR_VERSION >= 4
+		if (priv->filter_button != NULL) {
+			if (g_value_get_boolean (value) && gtk_widget_get_mapped (GTK_WIDGET (priv->filter_button)))
+				gtk_menu_button_popup (priv->filter_button);
+			else
+				gtk_menu_button_popdown (priv->filter_button);
+			break;
+		}
+#endif
 		if (g_value_get_boolean (value))
 			gtk_widget_show (GTK_WIDGET (priv->browser));
 		else
@@ -392,6 +407,12 @@ rb_auto_playlist_source_get_property (GObject *object,
 		g_value_set_object (value, priv->cached_all_query);
 		break;
 	case PROP_SHOW_BROWSER:
+#if GTK_MAJOR_VERSION >= 4
+		if (priv->filter_button != NULL) {
+			g_value_set_boolean (value, gtk_widget_get_visible (GTK_WIDGET (gtk_menu_button_get_popover (priv->filter_button))));
+			break;
+		}
+#endif
 		g_value_set_boolean (value, gtk_widget_get_visible (GTK_WIDGET (priv->browser)));
 		break;
 	default:
@@ -399,6 +420,160 @@ rb_auto_playlist_source_get_property (GObject *object,
 		break;
 	}
 }
+
+#if GTK_MAJOR_VERSION >= 4
+/* Identify these lists by their query, including playlists saved before the
+ * new layout and playlists whose names have been translated or changed.
+ */
+static RhythmDBPropType
+get_featured_property (GPtrArray *query)
+{
+	RhythmDBQueryData *entry_type;
+	RhythmDBQueryData *rule;
+
+	if (query == NULL || query->len != 2)
+		return RHYTHMDB_NUM_PROPERTIES;
+
+	entry_type = g_ptr_array_index (query, 0);
+	rule = g_ptr_array_index (query, 1);
+	if (entry_type->type != RHYTHMDB_QUERY_PROP_EQUALS || entry_type->propid != RHYTHMDB_PROP_TYPE)
+		return RHYTHMDB_NUM_PROPERTIES;
+
+	if (rule->type == RHYTHMDB_QUERY_SUBQUERY) {
+		if (rule->subquery->len != 1)
+			return RHYTHMDB_NUM_PROPERTIES;
+		rule = g_ptr_array_index (rule->subquery, 0);
+	}
+
+	if (rule->type == RHYTHMDB_QUERY_PROP_CURRENT_TIME_WITHIN &&
+	    (rule->propid == RHYTHMDB_PROP_LAST_PLAYED || rule->propid == RHYTHMDB_PROP_FIRST_SEEN))
+		return rule->propid;
+	if (rule->type == RHYTHMDB_QUERY_PROP_GREATER && rule->propid == RHYTHMDB_PROP_RATING)
+		return rule->propid;
+
+	return RHYTHMDB_NUM_PROPERTIES;
+}
+
+static void
+update_featured_filters (RBAutoPlaylistSource *source)
+{
+	RBAutoPlaylistSourcePrivate *priv = GET_PRIVATE (source);
+	const struct {
+		RhythmDBPropType property;
+		const char *label;
+	} fields[] = {
+		{RHYTHMDB_PROP_GENRE, N_("Genre")},
+		{RHYTHMDB_PROP_ARTIST, N_("Artist")},
+		{RHYTHMDB_PROP_ALBUM, N_("Album")},
+	};
+	GString *summary;
+	guint i;
+
+	if (priv->filter_button == NULL)
+		return;
+
+	summary = g_string_new (NULL);
+	for (i = 0; i < G_N_ELEMENTS (fields); i++) {
+		RBPropertyView *property_view = rb_library_browser_get_property_view (priv->browser, fields[i].property);
+		GList *selection = rb_property_view_get_selection (property_view);
+		GList *item;
+
+		if (selection != NULL) {
+			if (summary->len != 0)
+				g_string_append (summary, "  ·  ");
+			g_string_append_printf (summary, "%s: ", _(fields[i].label));
+			for (item = selection; item != NULL; item = item->next) {
+				if (item != selection)
+					g_string_append (summary, ", ");
+				g_string_append (summary, item->data);
+			}
+			g_list_free_full (selection, g_free);
+		}
+	}
+
+	gtk_label_set_text (priv->filter_summary, summary->str);
+	gtk_widget_set_visible (priv->active_filters, summary->len > 0);
+	g_string_free (summary, TRUE);
+	rb_entry_view_set_empty_message (rb_source_get_entry_view (RB_SOURCE (source)),
+					rb_library_browser_has_selection (priv->browser) || priv->search_query != NULL ?
+					_("No tracks match the current filters.") : priv->empty_message);
+}
+
+static void
+clear_playlist_filters_cb (GtkButton *button, RBAutoPlaylistSource *source)
+{
+	RBAutoPlaylistSourcePrivate *priv = GET_PRIVATE (source);
+
+	rb_library_browser_reset (priv->browser);
+	update_featured_filters (source);
+}
+
+static void
+setup_featured_playlist (RBAutoPlaylistSource *source, RhythmDBPropType property)
+{
+	RBAutoPlaylistSourcePrivate *priv = GET_PRIVATE (source);
+	GtkWidget *grid = gtk_widget_get_parent (priv->paned);
+	GtkWidget *browse;
+	GtkWidget *popup;
+	GtkWidget *pill;
+	GtkWidget *clear;
+	RBEntryViewColumn highlight;
+
+	switch (property) {
+	case RHYTHMDB_PROP_LAST_PLAYED:
+		highlight = RB_ENTRY_VIEW_COL_LAST_PLAYED;
+		priv->empty_message = _("Tracks you play recently appear here.");
+		break;
+	case RHYTHMDB_PROP_FIRST_SEEN:
+		highlight = RB_ENTRY_VIEW_COL_FIRST_SEEN;
+		priv->empty_message = _("Tracks you add to your library recently appear here.");
+		break;
+	case RHYTHMDB_PROP_RATING:
+		highlight = RB_ENTRY_VIEW_COL_RATING;
+		priv->empty_message = _("Your highest-rated tracks appear here.");
+		break;
+	default:
+		return;
+	}
+
+	browse = rb_source_toolbar_find_bound_button (priv->toolbar, "rb-property-bind", "show-browser");
+	if (browse != NULL)
+		gtk_widget_set_visible (browse, FALSE);
+
+	priv->filter_button = GTK_MENU_BUTTON (gtk_menu_button_new ());
+	gtk_menu_button_set_label (priv->filter_button, _("Filters"));
+	gtk_menu_button_set_has_frame (priv->filter_button, FALSE);
+	popup = gtk_popover_new ();
+	gtk_menu_button_set_popover (priv->filter_button, popup);
+	rb_source_toolbar_add_end_widget (priv->toolbar, GTK_WIDGET (priv->filter_button));
+
+	g_object_ref (priv->browser);
+	gtk_paned_set_start_child (GTK_PANED (priv->paned), NULL);
+	gtk_widget_set_size_request (GTK_WIDGET (priv->browser), 250, 190);
+	gtk_popover_set_child (GTK_POPOVER (popup), GTK_WIDGET (priv->browser));
+	gtk_widget_set_visible (GTK_WIDGET (priv->browser), TRUE);
+	g_object_unref (priv->browser);
+
+	pill = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
+	priv->filter_summary = GTK_LABEL (gtk_label_new (NULL));
+	gtk_label_set_ellipsize (priv->filter_summary, PANGO_ELLIPSIZE_END);
+	gtk_label_set_xalign (priv->filter_summary, 0.0);
+	gtk_box_append (GTK_BOX (pill), GTK_WIDGET (priv->filter_summary));
+	gtk_box_append (GTK_BOX (pill), gtk_image_new_from_icon_name ("window-close-symbolic"));
+	clear = gtk_button_new ();
+	gtk_widget_add_css_class (clear, "playlist-filter-summary");
+	gtk_widget_set_halign (clear, GTK_ALIGN_START);
+	gtk_widget_set_tooltip_text (clear, _("Clear filters"));
+	gtk_button_set_child (GTK_BUTTON (clear), pill);
+	g_signal_connect_object (clear, "clicked", G_CALLBACK (clear_playlist_filters_cb), source, 0);
+	priv->active_filters = clear;
+	gtk_grid_insert_row (GTK_GRID (grid), 1);
+	gtk_grid_attach (GTK_GRID (grid), clear, 0, 1, 1, 1);
+
+	rb_entry_view_set_playlist_layout (rb_source_get_entry_view (RB_SOURCE (source)), highlight);
+	update_featured_filters (source);
+}
+#endif
 
 /**
  * rb_auto_playlist_source_new_from_xml:
@@ -475,6 +650,9 @@ rb_auto_playlist_source_new_from_xml (RBShell *shell, const char *name, xmlNodeP
 		sort_direction = 0;
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	setup_featured_playlist (source, get_featured_property (query));
+#endif
 	rb_auto_playlist_source_set_query (source, query,
 					   limit_type,
 					   limit_value,
@@ -507,6 +685,9 @@ impl_reset_filters (RBSource *source)
 
 	if (changed)
 		rb_auto_playlist_source_do_query (RB_AUTO_PLAYLIST_SOURCE (source), FALSE);
+#if GTK_MAJOR_VERSION >= 4
+	update_featured_filters (RB_AUTO_PLAYLIST_SOURCE (source));
+#endif
 }
 
 static void
@@ -904,6 +1085,9 @@ rb_auto_playlist_source_browser_changed_cb (RBLibraryBrowser *browser,
 	rb_playlist_source_set_query_model (RB_PLAYLIST_SOURCE (source), query_model);
 	g_object_unref (query_model);
 
+#if GTK_MAJOR_VERSION >= 4
+	update_featured_filters (source);
+#endif
 	rb_source_notify_filter_changed (RB_SOURCE (source));
 }
 

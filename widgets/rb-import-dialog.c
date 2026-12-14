@@ -425,6 +425,8 @@ scan_selected_folder (RBImportDialog *dialog, const char *uri)
 			label = gtk_label_new (msg);
 			g_free (msg);
 #if GTK_MAJOR_VERSION >= 4
+			gtk_label_set_wrap (GTK_LABEL (label), TRUE);
+			gtk_label_set_wrap_mode (GTK_LABEL (label), PANGO_WRAP_WORD_CHAR);
 			gtk_info_bar_add_child (GTK_INFO_BAR (dialog->priv->info_bar), label);
 #else
 			content = gtk_info_bar_get_content_area (GTK_INFO_BAR (dialog->priv->info_bar));
@@ -561,8 +563,14 @@ update_status_idle (RBImportDialog *dialog)
 	gtk_button_set_label (GTK_BUTTON (dialog->priv->import_button), text);
 	/* a new child label is created each time button label is set */
 #if GTK_MAJOR_VERSION >= 4
-	gtk_label_set_attributes (GTK_LABEL (gtk_button_get_child (GTK_BUTTON (dialog->priv->import_button))),
-				  rb_text_numeric_get_pango_attr_list ());
+	{
+		GtkLabel *label = GTK_LABEL (gtk_button_get_child (GTK_BUTTON (dialog->priv->import_button)));
+
+		gtk_label_set_wrap (label, TRUE);
+		gtk_label_set_wrap_mode (label, PANGO_WRAP_WORD_CHAR);
+		gtk_label_set_justify (label, GTK_JUSTIFY_CENTER);
+		gtk_label_set_attributes (label, rb_text_numeric_get_pango_attr_list ());
+	}
 #else
 	gtk_label_set_attributes (GTK_LABEL (gtk_bin_get_child (GTK_BIN (dialog->priv->import_button))),
 				  rb_text_numeric_get_pango_attr_list ());

@@ -434,6 +434,10 @@ state_change_finished (RBPlayerGst *mp, GError *error)
 			gst_bus_set_flushing (bus, FALSE);
 			gst_object_unref (bus);
 
+			/* A restart can replace an in-flight gapless transition.
+			 * Only FINISH_TRACK_CHANGE owns the new stream data now.
+			 */
+			mp->priv->playbin_stream_changing = FALSE;
 			rb_debug ("setting new playback URI %s", mp->priv->uri);
 			g_object_set (mp->priv->playbin, "uri", mp->priv->uri, NULL);
 			start_state_change (mp, GST_STATE_PLAYING, FINISH_TRACK_CHANGE);
@@ -549,6 +553,7 @@ bus_cb (GstBus *bus, GstMessage *message, RBPlayerGst *mp)
 			rb_debug ("got EOS with stream change pending");
 			start_state_change (mp, GST_STATE_READY, SET_NEXT_URI);
 		} else {
+			mp->priv->current_track_finishing = FALSE;
 			_rb_player_emit_eos (RB_PLAYER (mp), mp->priv->stream_data, FALSE);
 		}
 		break;
@@ -750,6 +755,7 @@ impl_close (RBPlayer *player, const char *uri, GError **error)
 	mp->priv->playing = FALSE;
 	mp->priv->buffering = FALSE;
 	mp->priv->current_track_finishing = FALSE;
+	mp->priv->playbin_stream_changing = FALSE;
 
 	_destroy_stream_data (mp);
 	if (uri == NULL) {

@@ -53,6 +53,18 @@ typedef enum
 	RB_SHELL_PLAYER_ERROR_NOT_PLAYABLE,
 } RBShellPlayerError;
 
+/**
+ * RBShellPlayerRepeatMode:
+ * @RB_SHELL_PLAYER_REPEAT_NONE: stop at the end of the play order
+ * @RB_SHELL_PLAYER_REPEAT_PLAYLIST: repeat the play order
+ * @RB_SHELL_PLAYER_REPEAT_TRACK: repeat the current track
+ */
+typedef enum {
+	RB_SHELL_PLAYER_REPEAT_NONE,
+	RB_SHELL_PLAYER_REPEAT_PLAYLIST,
+	RB_SHELL_PLAYER_REPEAT_TRACK
+} RBShellPlayerRepeatMode;
+
 GType rb_shell_player_error_get_type (void);
 #define RB_TYPE_SHELL_PLAYER_ERROR	(rb_shell_player_error_get_type())
 
@@ -138,6 +150,9 @@ void			rb_shell_player_set_playback_state(RBShellPlayer *player,
 gboolean                rb_shell_player_get_playback_state(RBShellPlayer *player,
 							   gboolean *shuffle,
 							   gboolean *repeat);
+RBShellPlayerRepeatMode	rb_shell_player_get_repeat_mode (RBShellPlayer *player);
+void			rb_shell_player_set_repeat_mode (RBShellPlayer *player,
+							 RBShellPlayerRepeatMode mode);
 
 RhythmDBEntry *         rb_shell_player_get_playing_entry (RBShellPlayer *player);
 

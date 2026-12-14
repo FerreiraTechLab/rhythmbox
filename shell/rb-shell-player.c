@@ -94,9 +94,9 @@
 #include "rb-play-order-random-by-age-and-rating.h"
 #include "rb-play-order-queue.h"
 
-static const char* const state_to_play_order[2][2] =
-	{{"linear",	"linear-loop"},
-	 {"shuffle",	"random-by-age-and-rating"}};
+static const char* const state_to_play_order[2][3] =
+	{{"linear",	"linear-loop",			"linear-repeat-track"},
+	 {"shuffle",	"random-by-age-and-rating",	"shuffle-repeat-track"}};
 
 static void rb_shell_player_class_init (RBShellPlayerClass *klass);
 static void rb_shell_player_init (RBShellPlayer *shell_player);
@@ -142,6 +142,11 @@ static void rb_shell_player_play_order_update_cb (RBPlayOrder *porder,
 						  RBShellPlayer *player);
 
 static void rb_shell_player_sync_play_order (RBShellPlayer *player);
+static gboolean rb_shell_player_set_playing_entry (RBShellPlayer *player,
+						   RhythmDBEntry *entry,
+						   gboolean out_of_order,
+						   gboolean wait_for_eos,
+						   GError **error);
 static void rb_shell_player_sync_control_state (RBShellPlayer *player);
 static void rb_shell_player_sync_buttons (RBShellPlayer *player);
 
@@ -214,8 +219,10 @@ struct RBShellPlayerPrivate
 	gint64 track_transition_time;
 	RhythmDBEntry *playing_entry;
 	gboolean playing_entry_eos;
+	gboolean repeat_eos_deferred;
 
 	RBPlayOrder *play_order;
+	char *play_order_name;
 	RBPlayOrder *queue_play_order;
 
 	GQueue *playlist_urls;
@@ -345,11 +352,14 @@ rb_shell_player_open_playlist_url (RBShellPlayer *player,
 }
 
 static void
-rb_shell_player_handle_eos_unlocked (RBShellPlayer *player, RhythmDBEntry *entry, gboolean allow_stop)
+rb_shell_player_handle_eos_unlocked (RBShellPlayer *player, RhythmDBEntry *entry,
+				     gboolean allow_stop, gboolean repeat_eligible)
 {
 	RBSource *source;
+	RBSourceEOFType eof_type;
 	gboolean update_stats;
 	gboolean dragging;
+	gboolean repeat_track;
 
 	source = player->priv->current_playing_source;
 
@@ -362,6 +372,13 @@ rb_shell_player_handle_eos_unlocked (RBShellPlayer *player, RhythmDBEntry *entry
 		rb_debug ("playing entry has already EOS'd");
 		return;
 	}
+
+	eof_type = rb_source_handle_eos (source);
+	repeat_track = repeat_eligible && entry != NULL &&
+		(eof_type == RB_SOURCE_EOF_NEXT || eof_type == RB_SOURCE_EOF_STOP) &&
+		rb_shell_player_get_repeat_mode (player) == RB_SHELL_PLAYER_REPEAT_TRACK &&
+		!rhythmdb_entry_get_boolean (entry, RHYTHMDB_PROP_HIDDEN) &&
+		rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_PLAYBACK_ERROR) == NULL;
 
 	if (entry != NULL) {
 		if (player->priv->playing_entry != entry) {
@@ -377,13 +394,26 @@ rb_shell_player_handle_eos_unlocked (RBShellPlayer *player, RhythmDBEntry *entry
 	if (dragging) {
 		rb_debug ("slider is dragging, will handle EOS (if applicable) on release");
 		player->priv->playing_entry_eos = TRUE;
+		player->priv->repeat_eos_deferred = repeat_track;
 		if (entry != NULL)
 			rhythmdb_entry_unref (entry);
 		return;
 	}
 
 	update_stats = FALSE;
-	switch (rb_source_handle_eos (source)) {
+	if (repeat_track) {
+		GError *error = NULL;
+
+		player->priv->playing_entry_eos = TRUE;
+		if (rb_shell_player_set_playing_entry (player, entry, FALSE, TRUE, &error)) {
+			update_stats = TRUE;
+			goto done;
+		}
+		rb_debug ("could not repeat the current track: %s", error->message);
+		g_clear_error (&error);
+	}
+
+	switch (eof_type) {
 	case RB_SOURCE_EOF_ERROR:
 		if (allow_stop) {
 			rb_error_dialog (NULL, _("Stream error"),
@@ -453,7 +483,8 @@ rb_shell_player_handle_eos_unlocked (RBShellPlayer *player, RhythmDBEntry *entry
 		break;
 	}
 
-	if (update_stats &&
+done:
+	if (update_stats && entry != NULL &&
 	    rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_PLAYBACK_ERROR) == NULL) {
 		rb_debug ("updating play statistics");
 		rb_source_update_play_statistics (source,
@@ -475,9 +506,12 @@ rb_shell_player_slider_dragging_cb (GObject *header, GParamSpec *pspec, RBShellP
 
 	/* if an EOS occurred while dragging, process it now */
 	if (drag == FALSE && player->priv->playing_entry_eos) {
+		gboolean repeat_eligible = player->priv->repeat_eos_deferred;
+
 		rb_debug ("processing EOS delayed due to slider dragging");
 		player->priv->playing_entry_eos = FALSE;
-		rb_shell_player_handle_eos_unlocked (player, rb_shell_player_get_playing_entry (player), FALSE);
+		player->priv->repeat_eos_deferred = FALSE;
+		rb_shell_player_handle_eos_unlocked (player, player->priv->playing_entry, FALSE, repeat_eligible);
 	}
 }
 
@@ -505,7 +539,7 @@ rb_shell_player_handle_eos (RBPlayer *player,
 	} else {
 		rb_debug ("handling eos for %s", location);
 		/* don't allow playback to be stopped on early EOS notifications */
-		rb_shell_player_handle_eos_unlocked (shell_player, entry, (early == FALSE));
+		rb_shell_player_handle_eos_unlocked (shell_player, entry, (early == FALSE), player != NULL);
 	}
 }
 
@@ -859,7 +893,7 @@ rb_shell_player_set_playing_entry (RBShellPlayer *player,
 		g_object_unref (porder);
 	}
 
-	if (player->priv->playing_entry != NULL &&
+	if (player->priv->playing_entry != NULL && player->priv->playing_entry != entry &&
 	    player->priv->track_transition_time > 0) {
 		const char *previous_album;
 		const char *album;
@@ -929,11 +963,32 @@ player_settings_changed_cb (GSettings *settings, const char *key, RBShellPlayer 
 	}
 }
 
+static gboolean
+get_playback_modes (RBShellPlayer *player, gboolean *shuffle, RBShellPlayerRepeatMode *repeat)
+{
+	g_autofree char *play_order = g_settings_get_string (player->priv->settings, "play-order");
+	guint i, j;
+
+	for (i = 0; i < G_N_ELEMENTS (state_to_play_order); i++) {
+		for (j = 0; j < G_N_ELEMENTS (state_to_play_order[i]); j++) {
+			if (g_str_equal (play_order, state_to_play_order[i][j])) {
+				if (shuffle != NULL)
+					*shuffle = i != 0;
+				if (repeat != NULL)
+					*repeat = j;
+				return TRUE;
+			}
+		}
+	}
+
+	return FALSE;
+}
+
 /**
  * rb_shell_player_get_playback_state:
  * @player: the #RBShellPlayer
  * @shuffle: (out): returns the current shuffle setting
- * @repeat: (out): returns the current repeat setting
+ * @repeat: (out): whether playlist or track repeat is enabled
  *
  * Retrieves the current state of the shuffle and repeat settings.
  *
@@ -944,26 +999,12 @@ rb_shell_player_get_playback_state (RBShellPlayer *player,
 				    gboolean *shuffle,
 				    gboolean *repeat)
 {
-	int i, j;
-	char *play_order;
+	RBShellPlayerRepeatMode mode;
 
-	play_order = g_settings_get_string (player->priv->settings, "play-order");
-	for (i = 0; i < G_N_ELEMENTS(state_to_play_order); i++)
-		for (j = 0; j < G_N_ELEMENTS(state_to_play_order[0]); j++)
-			if (!strcmp (play_order, state_to_play_order[i][j]))
-				goto found;
-
-	g_free (play_order);
-	return FALSE;
-
-found:
-	if (shuffle != NULL) {
-		*shuffle = i > 0;
-	}
-	if (repeat != NULL) {
-		*repeat = j > 0;
-	}
-	g_free (play_order);
+	if (!get_playback_modes (player, shuffle, &mode))
+		return FALSE;
+	if (repeat != NULL)
+		*repeat = mode != RB_SHELL_PLAYER_REPEAT_NONE;
 	return TRUE;
 }
 
@@ -973,25 +1014,75 @@ found:
  * @shuffle: whether to enable the shuffle setting
  * @repeat: whether to enable the repeat setting
  *
- * Sets the state of the shuffle and repeat settings.
+ * Sets the state of the shuffle and repeat settings. Track repeat is kept
+ * when changing shuffle with repeat enabled.
  */
 void
 rb_shell_player_set_playback_state (RBShellPlayer *player,
 				    gboolean shuffle,
 				    gboolean repeat)
 {
-	const char *neworder = state_to_play_order[shuffle ? 1 : 0][repeat ? 1 : 0];
-	g_settings_set_string (player->priv->settings, "play-order", neworder);
+	RBShellPlayerRepeatMode mode = rb_shell_player_get_repeat_mode (player);
+
+	if (!repeat)
+		mode = RB_SHELL_PLAYER_REPEAT_NONE;
+	else if (mode == RB_SHELL_PLAYER_REPEAT_NONE)
+		mode = RB_SHELL_PLAYER_REPEAT_PLAYLIST;
+
+	g_settings_set_string (player->priv->settings, "play-order", state_to_play_order[shuffle ? 1 : 0][mode]);
+}
+
+/**
+ * rb_shell_player_get_repeat_mode:
+ * @player: the #RBShellPlayer
+ *
+ * Returns: the current repeat mode
+ */
+RBShellPlayerRepeatMode
+rb_shell_player_get_repeat_mode (RBShellPlayer *player)
+{
+	RBShellPlayerRepeatMode mode = RB_SHELL_PLAYER_REPEAT_NONE;
+
+	get_playback_modes (player, NULL, &mode);
+	return mode;
+}
+
+/**
+ * rb_shell_player_set_repeat_mode:
+ * @player: the #RBShellPlayer
+ * @mode: the new repeat mode
+ *
+ * Changes repeat mode while preserving the shuffle setting.
+ */
+void
+rb_shell_player_set_repeat_mode (RBShellPlayer *player, RBShellPlayerRepeatMode mode)
+{
+	gboolean shuffle = FALSE;
+
+	g_return_if_fail (mode >= RB_SHELL_PLAYER_REPEAT_NONE && mode <= RB_SHELL_PLAYER_REPEAT_TRACK);
+
+	get_playback_modes (player, &shuffle, NULL);
+	g_settings_set_string (player->priv->settings, "play-order", state_to_play_order[shuffle ? 1 : 0][mode]);
 }
 
 static void
 rb_shell_player_sync_play_order (RBShellPlayer *player)
 {
-	char *new_play_order;
+	g_autofree char *new_play_order = NULL;
+	const char *order_name;
 	RhythmDBEntry *playing_entry = NULL;
 	RBSource *source;
 
 	new_play_order = g_settings_get_string (player->priv->settings, "play-order");
+	order_name = new_play_order;
+	if (g_str_equal (order_name, state_to_play_order[0][RB_SHELL_PLAYER_REPEAT_TRACK]))
+		order_name = state_to_play_order[0][RB_SHELL_PLAYER_REPEAT_NONE];
+	else if (g_str_equal (order_name, state_to_play_order[1][RB_SHELL_PLAYER_REPEAT_TRACK]))
+		order_name = state_to_play_order[1][RB_SHELL_PLAYER_REPEAT_NONE];
+
+	if (g_strcmp0 (player->priv->play_order_name, order_name) == 0)
+		return;
+
 	if (player->priv->play_order != NULL) {
 		playing_entry = rb_play_order_get_playing_entry (player->priv->play_order);
 		g_signal_handlers_disconnect_by_func (player->priv->play_order,
@@ -1000,7 +1091,9 @@ rb_shell_player_sync_play_order (RBShellPlayer *player)
 		g_object_unref (player->priv->play_order);
 	}
 
-	player->priv->play_order = rb_play_order_new (player, new_play_order);
+	player->priv->play_order = rb_play_order_new (player, order_name);
+	g_free (player->priv->play_order_name);
+	player->priv->play_order_name = g_strdup (order_name);
 
 	g_signal_connect_object (player->priv->play_order,
 				 "have_next_previous_changed",
@@ -1021,7 +1114,6 @@ rb_shell_player_sync_play_order (RBShellPlayer *player)
 		rhythmdb_entry_unref (playing_entry);
 	}
 
-	g_free (new_play_order);
 }
 
 static void
@@ -1463,22 +1555,23 @@ rb_shell_player_playpause (RBShellPlayer *player,
 static void
 rb_shell_player_sync_control_state (RBShellPlayer *player)
 {
-	gboolean shuffle, repeat;
+	gboolean shuffle = FALSE;
+	RBShellPlayerRepeatMode mode = RB_SHELL_PLAYER_REPEAT_NONE;
+	GActionMap *actions = G_ACTION_MAP (g_application_get_default ());
 	GAction *action;
+
 	rb_debug ("syncing control state");
+	get_playback_modes (player, &shuffle, &mode);
 
-	if (!rb_shell_player_get_playback_state (player, &shuffle,
-						 &repeat))
-		return;
-
-
-	action = g_action_map_lookup_action (G_ACTION_MAP (g_application_get_default ()),
-					     "play-shuffle");
+	action = g_action_map_lookup_action (actions, "play-shuffle");
 	g_simple_action_set_state (G_SIMPLE_ACTION (action), g_variant_new_boolean (shuffle));
 
-	action = g_action_map_lookup_action (G_ACTION_MAP (g_application_get_default ()),
-					     "play-repeat");
-	g_simple_action_set_state (G_SIMPLE_ACTION (action), g_variant_new_boolean (repeat));
+	action = g_action_map_lookup_action (actions, "play-repeat");
+	g_simple_action_set_state (G_SIMPLE_ACTION (action),
+				   g_variant_new_boolean (mode != RB_SHELL_PLAYER_REPEAT_NONE));
+
+	action = g_action_map_lookup_action (actions, "play-repeat-cycle");
+	g_simple_action_set_state (G_SIMPLE_ACTION (action), g_variant_new_int32 (mode));
 }
 
 static void
@@ -2505,6 +2598,7 @@ playing_stream_cb (RBPlayer *mmplayer,
 		rhythmdb_entry_unref (player->priv->playing_entry);
 	player->priv->playing_entry = rhythmdb_entry_ref (entry);
 	player->priv->playing_entry_eos = FALSE;
+	player->priv->repeat_eos_deferred = FALSE;
 
 	if (entry_changed) {
 		const char *location;
@@ -2621,7 +2715,7 @@ tick_cb (RBPlayer *mmplayer,
 			  duration - elapsed,
 			  uri,
 			  remaining_check);
-		rb_shell_player_handle_eos_unlocked (player, entry, FALSE);
+		rb_shell_player_handle_eos_unlocked (player, entry, FALSE, TRUE);
 	}
 }
 
@@ -2819,39 +2913,41 @@ static void
 play_repeat_action_cb (GSimpleAction *action, GVariant *parameter, gpointer user_data)
 {
 	RBShellPlayer *player = RB_SHELL_PLAYER (user_data);
-	const char *neworder;
-	gboolean shuffle = FALSE;
-	gboolean repeat = FALSE;
-	rb_debug ("repeat changed");
+	RBShellPlayerRepeatMode mode;
 
 	if (player->priv->syncing_state)
 		return;
 
-	rb_shell_player_get_playback_state (player, &shuffle, &repeat);
+	mode = rb_shell_player_get_repeat_mode (player);
+	rb_shell_player_set_repeat_mode (player, mode == RB_SHELL_PLAYER_REPEAT_NONE ?
+					 RB_SHELL_PLAYER_REPEAT_PLAYLIST : RB_SHELL_PLAYER_REPEAT_NONE);
+}
 
-	repeat = !repeat;
-	neworder = state_to_play_order[shuffle ? 1 : 0][repeat ? 1 : 0];
-	g_settings_set_string (player->priv->settings, "play-order", neworder);
+static void
+play_repeat_cycle_action_cb (GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+	RBShellPlayer *player = RB_SHELL_PLAYER (user_data);
+	RBShellPlayerRepeatMode mode;
+
+	if (player->priv->syncing_state)
+		return;
+
+	mode = rb_shell_player_get_repeat_mode (player);
+	rb_shell_player_set_repeat_mode (player, (mode + 1) % G_N_ELEMENTS (state_to_play_order[0]));
 }
 
 static void
 play_shuffle_action_cb (GSimpleAction *action, GVariant *parameter, gpointer user_data)
 {
 	RBShellPlayer *player = RB_SHELL_PLAYER (user_data);
-	const char *neworder;
 	gboolean shuffle = FALSE;
-	gboolean repeat = FALSE;
+	RBShellPlayerRepeatMode mode = RB_SHELL_PLAYER_REPEAT_NONE;
 
 	if (player->priv->syncing_state)
 		return;
 
-	rb_debug ("shuffle changed");
-
-	rb_shell_player_get_playback_state (player, &shuffle, &repeat);
-
-	shuffle = !shuffle;
-	neworder = state_to_play_order[shuffle ? 1 : 0][repeat ? 1 : 0];
-	g_settings_set_string (player->priv->settings, "play-order", neworder);
+	get_playback_modes (player, &shuffle, &mode);
+	g_settings_set_string (player->priv->settings, "play-order", state_to_play_order[shuffle ? 0 : 1][mode]);
 }
 
 static void
@@ -2961,6 +3057,7 @@ rb_shell_player_constructed (GObject *object)
 		{ "play-previous", play_previous_action_cb },
 		{ "play-next", play_next_action_cb },
 		{ "play-repeat", play_repeat_action_cb, "b", "false" },
+		{ "play-repeat-cycle", play_repeat_cycle_action_cb, NULL, "0" },
 		{ "play-shuffle", play_shuffle_action_cb, "b", "false" },
 		{ "volume-up", play_volume_up_action_cb },
 		{ "volume-down", play_volume_down_action_cb }
@@ -2996,7 +3093,11 @@ rb_shell_player_constructed (GObject *object)
 
 	/* these take effect regardless of widget key handling */
 	gtk_application_set_accels_for_action (GTK_APPLICATION (app), "app.play", play_accels);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_application_set_accels_for_action (GTK_APPLICATION (app), "app.play-repeat-cycle", play_repeat_accels);
+#else
 	gtk_application_set_accels_for_action (GTK_APPLICATION (app), "app.play-repeat(true)", play_repeat_accels);
+#endif
 	gtk_application_set_accels_for_action (GTK_APPLICATION (app), "app.play-shuffle(true)", play_shuffle_accels);
 
 	player_settings_changed_cb (player->priv->settings, "transition-time", player);
@@ -3456,6 +3557,7 @@ rb_shell_player_finalize (GObject *object)
 
 	g_return_if_fail (player->priv != NULL);
 
+	g_free (player->priv->play_order_name);
 	g_hash_table_destroy (player->priv->play_orders);
 	
 	G_OBJECT_CLASS (rb_shell_player_parent_class)->finalize (object);

@@ -82,6 +82,27 @@ treeview.navigation-list:selected {
 
 .rhythmbox-window .source-toolbar flowboxchild {
 	padding: 0;
+	background: transparent;
+	box-shadow: none;
+}
+
+.rhythmbox-window .source-toolbar .button-bar-scroll,
+.rhythmbox-window .source-toolbar .button-bar-scroll > viewport {
+	background: transparent;
+	border: 0;
+	box-shadow: none;
+}
+
+.radio-login {
+	margin: 12px;
+}
+
+.radio-login label {
+	font-size: 1.1em;
+}
+
+.radio-login.warning label {
+	color: @warning_color;
 }
 
 .rhythmbox-window .source-toolbar entry {
@@ -133,9 +154,17 @@ treeview.navigation-list:selected {
 	color: alpha(@theme_fg_color, 0.55);
 }
 
-.rhythmbox-window .player-dock button:checked {
+.rhythmbox-window .player-dock button:checked,
+.rhythmbox-window .player-dock button.repeat-active {
 	color: @theme_selected_bg_color;
 	background: alpha(@theme_selected_bg_color, 0.20);
+}
+
+.repeat-track-dot {
+	min-width: 3px;
+	min-height: 3px;
+	border-radius: 999px;
+	background-color: @theme_fg_color;
 }
 
 .rhythmbox-window .player-dock .player-time {
@@ -187,18 +216,48 @@ treeview.navigation-list:selected {
 
 /* album grid */
 
+.album-filters {
+	padding: 0 8px 6px;
+}
+
+.album-filters > flowboxchild {
+	padding: 0;
+}
+
+.album-filters button,
+.feed-header button {
+	min-height: 30px;
+}
+
+.feed-header {
+	background-color: alpha(@theme_fg_color, 0.06);
+	border-radius: 12px;
+	margin: 0 4px 6px;
+	padding: 8px 12px;
+}
+
+.feed-header .title-3 {
+	font-size: 1.3em;
+	font-weight: bold;
+}
+
 .album-grid {
 	background: transparent;
 	padding: 4px;
 }
 
-.album-grid > child {
-	border-radius: 14px;
-	margin: 2px;
-	padding: 10px 10px 12px;
+.album-grid .alphabet-heading {
+	padding: 10px 6px 0;
+	font-size: 1.2em;
+	font-weight: bold;
 }
 
-.album-grid > child:hover {
+.album-grid .alphabet-card {
+	border-radius: 14px;
+	padding: 6px;
+}
+
+.album-grid .alphabet-card:hover {
 	background-color: alpha(@theme_fg_color, 0.06);
 }
 
@@ -243,8 +302,18 @@ treeview.navigation-list:selected {
 }
 
 .album-cover.album-cover-large {
+	min-width: 240px;
+	min-height: 240px;
 	border-radius: 14px;
 	box-shadow: 0 6px 16px alpha(black, 0.28);
+}
+
+.album-cover-large > .album-cover-art {
+	-gtk-icon-size: 240px;
+}
+
+.album-cover-large > .album-cover-placeholder {
+	-gtk-icon-size: 80px;
 }
 
 .album-title {
@@ -379,21 +448,34 @@ button.album-play:hover {
 
 /* adaptive (narrow / mobile) layout, applied by libadwaita breakpoints */
 
-.album-view.compact .album-tile-cover {
+.compact-cards .album-tile-cover {
 	min-height: 132px;
 	min-width: 132px;
 }
 
-.album-view.compact .album-tile-cover > image.album-cover-art {
+.compact-cards .album-tile-cover > image.album-cover-art {
 	-gtk-icon-size: 132px;
-}
-
-.album-view.compact .album-grid > child {
-	padding: 6px 6px 8px;
 }
 
 .album-view.compact .album-page-body {
 	padding: 0 6px;
+}
+
+.album-view.compact .album-info {
+	padding: 4px 12px 10px;
+}
+
+.album-view.compact .album-cover-large {
+	min-height: 160px;
+	min-width: 160px;
+}
+
+.album-view.compact .album-cover-large > .album-cover-art {
+	-gtk-icon-size: 160px;
+}
+
+.album-view.compact .album-cover-large > .album-cover-placeholder {
+	-gtk-icon-size: 52px;
 }
 
 .rhythmbox-window .now-playing.compact {
@@ -429,7 +511,8 @@ button.album-play:hover {
 	background: mix(@theme_selected_bg_color, @theme_selected_fg_color, 0.12);
 }
 
-.now-playing-controls button:checked {
+.now-playing-controls button:checked,
+.now-playing-controls button.repeat-active {
 	color: @theme_selected_bg_color;
 	background: alpha(@theme_selected_bg_color, 0.20);
 }

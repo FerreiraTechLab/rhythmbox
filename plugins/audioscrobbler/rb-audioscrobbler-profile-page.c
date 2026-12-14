@@ -132,9 +132,13 @@ static void init_profile_ui (RBAudioscrobblerProfilePage *page);
 static void init_actions (RBAudioscrobblerProfilePage *page);
 
 /* login related callbacks */
+#if GTK_MAJOR_VERSION >= 4
+static void login_button_clicked_cb (GtkButton *button, RBAudioscrobblerProfilePage *page);
+#else
 static void login_bar_response_cb (GtkInfoBar *info_bar,
                                    gint response_id,
                                    RBAudioscrobblerProfilePage *page);
+#endif
 static void logout_button_clicked_cb (GtkButton *button, RBAudioscrobblerProfilePage *page);
 static void login_status_change_cb (RBAudioscrobblerAccount *account,
                                     RBAudioscrobblerAccountLoginStatus status,
@@ -352,6 +356,9 @@ rb_audioscrobbler_profile_page_constructed (GObject *object)
 
 	/* create the UI */
 	page->priv->main_vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_widget_set_hexpand (page->priv->main_vbox, TRUE);
+#endif
 	append_profile_child (GTK_WIDGET (page), page->priv->main_vbox, TRUE);
 	gtk_widget_show (page->priv->main_vbox);
 
@@ -502,14 +509,29 @@ rb_audioscrobbler_profile_page_set_property (GObject *object,
 static void
 init_login_ui (RBAudioscrobblerProfilePage *page)
 {
-	page->priv->login_bar = gtk_info_bar_new ();
 	page->priv->login_status_label = gtk_label_new ("");
 #if GTK_MAJOR_VERSION >= 4
-	gtk_info_bar_add_child (GTK_INFO_BAR (page->priv->login_bar), page->priv->login_status_label);
+	page->priv->login_bar = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+	gtk_widget_add_css_class (page->priv->login_bar, "radio-login");
+	gtk_widget_set_halign (page->priv->login_bar, GTK_ALIGN_CENTER);
+	gtk_widget_set_valign (page->priv->login_bar, GTK_ALIGN_CENTER);
+	gtk_label_set_wrap (GTK_LABEL (page->priv->login_status_label), TRUE);
+	gtk_label_set_wrap_mode (GTK_LABEL (page->priv->login_status_label), PANGO_WRAP_WORD_CHAR);
+	gtk_label_set_max_width_chars (GTK_LABEL (page->priv->login_status_label), 34);
+	gtk_label_set_justify (GTK_LABEL (page->priv->login_status_label), GTK_JUSTIFY_CENTER);
+	gtk_box_append (GTK_BOX (page->priv->login_bar), page->priv->login_status_label);
+
+	page->priv->login_response_button = gtk_button_new ();
+	gtk_widget_set_halign (page->priv->login_response_button, GTK_ALIGN_CENTER);
+	gtk_widget_add_css_class (page->priv->login_response_button, "suggested-action");
+	gtk_box_append (GTK_BOX (page->priv->login_bar), page->priv->login_response_button);
+	g_signal_connect (page->priv->login_response_button, "clicked",
+			  G_CALLBACK (login_button_clicked_cb), page);
+	append_profile_child (page->priv->main_vbox, page->priv->login_bar, TRUE);
 #else
+	page->priv->login_bar = gtk_info_bar_new ();
 	gtk_container_add (GTK_CONTAINER (gtk_info_bar_get_content_area (GTK_INFO_BAR (page->priv->login_bar))),
 			   page->priv->login_status_label);
-#endif
 	page->priv->login_response_button =
 		gtk_info_bar_add_button (GTK_INFO_BAR (page->priv->login_bar),
 		                         "", GTK_RESPONSE_OK);
@@ -518,6 +540,7 @@ init_login_ui (RBAudioscrobblerProfilePage *page)
 	                  G_CALLBACK (login_bar_response_cb),
 	                  page);
 	append_profile_child (page->priv->main_vbox, page->priv->login_bar, FALSE);
+#endif
 }
 
 static GtkWidget *
@@ -700,9 +723,13 @@ init_actions (RBAudioscrobblerProfilePage *page)
 }
 
 static void
+#if GTK_MAJOR_VERSION >= 4
+login_button_clicked_cb (GtkButton *button, RBAudioscrobblerProfilePage *page)
+#else
 login_bar_response_cb (GtkInfoBar *info_bar,
                        gint response_id,
                        RBAudioscrobblerProfilePage *page)
+#endif
 {
 	switch (rb_audioscrobbler_account_get_login_status (page->priv->account)) {
 	case RB_AUDIOSCROBBLER_ACCOUNT_LOGIN_STATUS_LOGGED_OUT:
@@ -738,6 +765,7 @@ login_status_change_cb (RBAudioscrobblerAccount *account,
 	char *button_text = NULL;
 	gboolean show_login_bar;
 	gboolean show_profile;
+	gboolean login_error = FALSE;
 
 	username = rb_audioscrobbler_account_get_username (page->priv->account);
 	session_key = rb_audioscrobbler_account_get_session_key (page->priv->account);
@@ -788,14 +816,12 @@ login_status_change_cb (RBAudioscrobblerAccount *account,
 		show_profile = FALSE;
 		label_text = g_strdup (_("You are not currently logged in."));
 		button_text = g_strdup (_("Log in"));
-		gtk_info_bar_set_message_type (GTK_INFO_BAR (page->priv->login_bar), GTK_MESSAGE_INFO);
 		break;
 	case RB_AUDIOSCROBBLER_ACCOUNT_LOGIN_STATUS_LOGGING_IN:
 		show_login_bar = TRUE;
 		show_profile = FALSE;
 		label_text = g_strdup (_("Waiting for authentication..."));
 		button_text = g_strdup (_("Cancel"));
-		gtk_info_bar_set_message_type (GTK_INFO_BAR (page->priv->login_bar), GTK_MESSAGE_INFO);
 		break;
 	case RB_AUDIOSCROBBLER_ACCOUNT_LOGIN_STATUS_LOGGED_IN:
 		show_login_bar = FALSE;
@@ -806,14 +832,14 @@ login_status_change_cb (RBAudioscrobblerAccount *account,
 		show_profile = FALSE;
 		label_text = g_strdup (_("Authentication error. Please try logging in again."));
 		button_text = g_strdup (_("Log in"));
-		gtk_info_bar_set_message_type (GTK_INFO_BAR (page->priv->login_bar), GTK_MESSAGE_WARNING);
+		login_error = TRUE;
 		break;
 	case RB_AUDIOSCROBBLER_ACCOUNT_LOGIN_STATUS_CONNECTION_ERROR:
 		show_login_bar = TRUE;
 		show_profile = FALSE;
 		label_text = g_strdup (_("Connection error. Please try logging in again."));
 		button_text = g_strdup (_("Log in"));
-		gtk_info_bar_set_message_type (GTK_INFO_BAR (page->priv->login_bar), GTK_MESSAGE_WARNING);
+		login_error = TRUE;
 		break;
 	default:
 		g_assert_not_reached ();
@@ -822,6 +848,15 @@ login_status_change_cb (RBAudioscrobblerAccount *account,
 
 	gtk_label_set_label (GTK_LABEL (page->priv->login_status_label), label_text);
 	gtk_button_set_label (GTK_BUTTON (page->priv->login_response_button), button_text);
+#if GTK_MAJOR_VERSION >= 4
+	if (login_error)
+		gtk_widget_add_css_class (page->priv->login_bar, "warning");
+	else
+		gtk_widget_remove_css_class (page->priv->login_bar, "warning");
+#else
+	gtk_info_bar_set_message_type (GTK_INFO_BAR (page->priv->login_bar),
+				       login_error ? GTK_MESSAGE_WARNING : GTK_MESSAGE_INFO);
+#endif
 	if (show_login_bar == TRUE) {
 		show_profile_area (page->priv->login_bar);
 	} else {

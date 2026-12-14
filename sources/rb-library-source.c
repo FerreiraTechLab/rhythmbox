@@ -147,7 +147,7 @@ struct RBLibrarySourcePrivate
 
 	RBShellPreferences *shell_prefs;
 
-	GtkWidget *notebook;
+	GtkWidget *page_container;
 	GtkWidget *config_widget;
 	GtkWidget *import_dialog;
 
@@ -343,9 +343,16 @@ rb_library_source_constructed (GObject *object)
 	GMenu *playlist_add_section;
 
 	source = RB_LIBRARY_SOURCE (object);
-	source->priv->notebook = gtk_notebook_new ();
-	gtk_notebook_set_show_tabs (GTK_NOTEBOOK (source->priv->notebook), FALSE);
-	gtk_notebook_set_show_border (GTK_NOTEBOOK (source->priv->notebook), FALSE);
+#if GTK_MAJOR_VERSION >= 4
+	source->priv->page_container = gtk_stack_new ();
+	gtk_stack_set_hhomogeneous (GTK_STACK (source->priv->page_container), FALSE);
+	gtk_stack_set_vhomogeneous (GTK_STACK (source->priv->page_container), FALSE);
+	gtk_widget_set_hexpand (source->priv->page_container, TRUE);
+#else
+	source->priv->page_container = gtk_notebook_new ();
+	gtk_notebook_set_show_tabs (GTK_NOTEBOOK (source->priv->page_container), FALSE);
+	gtk_notebook_set_show_border (GTK_NOTEBOOK (source->priv->page_container), FALSE);
+#endif
 
 	RB_CHAIN_GOBJECT_METHOD (rb_library_source_parent_class, constructed, object);
 
@@ -353,15 +360,15 @@ rb_library_source_constructed (GObject *object)
 	g_object_get (shell, "db", &source->priv->db, NULL);
 
 #if GTK_MAJOR_VERSION >= 4
-	gtk_widget_set_vexpand (source->priv->notebook, TRUE);
-	gtk_box_append (GTK_BOX (source), source->priv->notebook);
+	gtk_widget_set_vexpand (source->priv->page_container, TRUE);
+	gtk_box_append (GTK_BOX (source), source->priv->page_container);
 #else
-	gtk_container_add (GTK_CONTAINER (source), source->priv->notebook);
+	gtk_container_add (GTK_CONTAINER (source), source->priv->page_container);
 #endif
 
-	gtk_notebook_set_current_page (GTK_NOTEBOOK (source->priv->notebook), 0);
 #if GTK_MAJOR_VERSION < 4
-	gtk_widget_show_all (source->priv->notebook);
+	gtk_notebook_set_current_page (GTK_NOTEBOOK (source->priv->page_container), SOURCE_PAGE);
+	gtk_widget_show_all (source->priv->page_container);
 #endif
 
 	source->priv->settings = g_settings_new ("org.gnome.rhythmbox.library");
@@ -452,8 +459,10 @@ static void
 impl_pack_content (RBBrowserSource *bsource, GtkWidget *content)
 {
 	RBLibrarySource *source = RB_LIBRARY_SOURCE (bsource);
-	gtk_notebook_append_page (GTK_NOTEBOOK (source->priv->notebook), content, NULL);
-#if GTK_MAJOR_VERSION < 4
+#if GTK_MAJOR_VERSION >= 4
+	gtk_stack_add_named (GTK_STACK (source->priv->page_container), content, "library");
+#else
+	gtk_notebook_append_page (GTK_NOTEBOOK (source->priv->page_container), content, NULL);
 	gtk_widget_show_all (content);
 #endif
 }
@@ -1633,7 +1642,11 @@ rb_library_source_sync_child_sources (RBLibrarySource *source)
 static void
 import_dialog_closed_cb (RBImportDialog *dialog, RBLibrarySource *source)
 {
-	gtk_notebook_set_current_page (GTK_NOTEBOOK (source->priv->notebook), 0);
+#if GTK_MAJOR_VERSION >= 4
+	gtk_stack_set_visible_child_name (GTK_STACK (source->priv->page_container), "library");
+#else
+	gtk_notebook_set_current_page (GTK_NOTEBOOK (source->priv->page_container), SOURCE_PAGE);
+#endif
 	rb_display_page_notify_status_changed (RB_DISPLAY_PAGE (source));
 }
 
@@ -1662,17 +1675,25 @@ rb_library_source_show_import_dialog (RBLibrarySource *source)
 				  G_CALLBACK (import_dialog_status_notify_cb),
 				  source);
 
-#if GTK_MAJOR_VERSION < 4
+#if GTK_MAJOR_VERSION >= 4
+		gtk_stack_add_child (GTK_STACK (source->priv->page_container), source->priv->import_dialog);
+#else
 		gtk_widget_show_all (GTK_WIDGET (source->priv->import_dialog));
-#endif
-		gtk_notebook_append_page (GTK_NOTEBOOK (source->priv->notebook),
+		gtk_notebook_append_page (GTK_NOTEBOOK (source->priv->page_container),
 					  source->priv->import_dialog,
 					  NULL);
+#endif
 	}
 
-	if (gtk_notebook_get_current_page (GTK_NOTEBOOK (source->priv->notebook)) != IMPORT_DIALOG_PAGE) {
+#if GTK_MAJOR_VERSION >= 4
+	if (gtk_stack_get_visible_child (GTK_STACK (source->priv->page_container)) != source->priv->import_dialog) {
 		rb_import_dialog_reset (RB_IMPORT_DIALOG (source->priv->import_dialog));
-		gtk_notebook_set_current_page (GTK_NOTEBOOK (source->priv->notebook), IMPORT_DIALOG_PAGE);
+		gtk_stack_set_visible_child (GTK_STACK (source->priv->page_container), source->priv->import_dialog);
+#else
+	if (gtk_notebook_get_current_page (GTK_NOTEBOOK (source->priv->page_container)) != IMPORT_DIALOG_PAGE) {
+		rb_import_dialog_reset (RB_IMPORT_DIALOG (source->priv->import_dialog));
+		gtk_notebook_set_current_page (GTK_NOTEBOOK (source->priv->page_container), IMPORT_DIALOG_PAGE);
+#endif
 		rb_display_page_notify_status_changed (RB_DISPLAY_PAGE (source));
 	}
 }

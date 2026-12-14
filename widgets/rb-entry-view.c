@@ -101,6 +101,10 @@
 #include "rb-shell-player.h"
 #include "rb-cut-and-paste-code.h"
 #include "nautilus-floating-bar.h"
+#if GTK_MAJOR_VERSION >= 4
+#include "rb-album-view.h"
+#include "rb-ext-db.h"
+#endif
 
 #if GTK_MAJOR_VERSION < 4
 static const GtkTargetEntry rb_entry_view_drag_types[] = {
@@ -160,6 +164,9 @@ static void rb_entry_view_rows_reordered_cb (GtkTreeModel *model,
 					     gint *order,
 					     RBEntryView *view);
 static void rb_entry_view_sync_columns_visible (RBEntryView *view);
+#if GTK_MAJOR_VERSION >= 4
+static void rb_entry_view_sync_empty_message (RBEntryView *view);
+#endif
 #if GTK_MAJOR_VERSION >= 4 && defined(HAVE_LIBADWAITA)
 static void compact_applied_cb (AdwBreakpoint *breakpoint, RBEntryView *view);
 static void compact_unapplied_cb (AdwBreakpoint *breakpoint, RBEntryView *view);
@@ -228,6 +235,13 @@ struct RBEntryViewPrivate
 	GHashTable *propid_column_map;
 	gboolean compact;
 	GHashTable *column_sort_data_map;
+#if GTK_MAJOR_VERSION >= 4
+	GtkTreeViewColumn *playlist_highlight;
+	GtkWidget *empty_message;
+	RBEntryViewColumn playlist_highlight_type;
+	RBExtDB *playlist_art_store;
+	GHashTable *playlist_thumbnails;
+#endif
 };
 
 
@@ -605,6 +619,13 @@ rb_entry_view_dispose (GObject *object)
 		view->priv->model = NULL;
 	}
 
+#if GTK_MAJOR_VERSION >= 4
+	if (view->priv->playlist_art_store != NULL)
+		g_signal_handlers_disconnect_by_data (view->priv->playlist_art_store, view);
+	g_clear_object (&view->priv->playlist_art_store);
+	g_clear_pointer (&view->priv->playlist_thumbnails, g_hash_table_unref);
+#endif
+
 	G_OBJECT_CLASS (rb_entry_view_parent_class)->dispose (object);
 }
 
@@ -715,6 +736,9 @@ rb_entry_view_set_model_internal (RBEntryView        *view,
 	view->priv->have_selection = FALSE;
 	view->priv->have_complete_selection = FALSE;
 
+#if GTK_MAJOR_VERSION >= 4
+	rb_entry_view_sync_empty_message (view);
+#endif
 	g_signal_emit (G_OBJECT (view), rb_entry_view_signals[ENTRIES_REPLACED], 0);
 }
 
@@ -1117,6 +1141,162 @@ rb_entry_view_string_cell_data_func (GtkTreeViewColumn *column,
 
 	rhythmdb_entry_unref (entry);
 }
+
+#if GTK_MAJOR_VERSION >= 4
+#define PLAYLIST_COVER_SIZE 40
+#define PLAYLIST_COVER_CACHE_SIZE 128
+
+static void
+playlist_cover_cell_data_cb (GtkTreeViewColumn *column, GtkCellRenderer *renderer,
+			     GtkTreeModel *model, GtkTreeIter *iter, RBEntryView *view)
+{
+	RhythmDBEntry *entry = rhythmdb_query_model_iter_to_entry (RHYTHMDB_QUERY_MODEL (model), iter);
+	RBExtDBKey *key = rhythmdb_entry_create_ext_db_key (entry, RHYTHMDB_PROP_ALBUM);
+	char *cache_key = rb_ext_db_key_to_string (key);
+	GdkTexture *texture;
+	gpointer cached = NULL;
+
+	if (g_hash_table_lookup_extended (view->priv->playlist_thumbnails, cache_key, NULL, &cached)) {
+		texture = cached;
+	} else {
+		char *filename = rb_ext_db_lookup (view->priv->playlist_art_store, key, NULL);
+
+		texture = rb_album_art_load (filename, NULL, PLAYLIST_COVER_SIZE, NULL);
+		g_free (filename);
+		if (g_hash_table_size (view->priv->playlist_thumbnails) >= PLAYLIST_COVER_CACHE_SIZE)
+			g_hash_table_remove_all (view->priv->playlist_thumbnails);
+		g_hash_table_insert (view->priv->playlist_thumbnails, g_steal_pointer (&cache_key), texture);
+	}
+
+	if (texture != NULL)
+		g_object_set (renderer, "texture", texture, NULL);
+	else
+		g_object_set (renderer, "icon-name", "media-optical-cd-audio-symbolic", NULL);
+
+	g_free (cache_key);
+	rb_ext_db_key_free (key);
+	rhythmdb_entry_unref (entry);
+}
+
+static void
+playlist_art_added_cb (RBExtDB *store, RBExtDBKey *key, const char *filename, GValue *data, RBEntryView *view)
+{
+	g_hash_table_remove_all (view->priv->playlist_thumbnails);
+	gtk_widget_queue_draw (view->priv->treeview);
+}
+
+static void
+playlist_texture_unref (gpointer texture)
+{
+	g_clear_object (&texture);
+}
+
+static void
+playlist_title_cell_data_cb (GtkTreeViewColumn *column, GtkCellRenderer *renderer,
+			     GtkTreeModel *model, GtkTreeIter *iter, RBEntryView *view)
+{
+	RhythmDBEntry *entry = rhythmdb_query_model_iter_to_entry (RHYTHMDB_QUERY_MODEL (model), iter);
+	const char *title = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_TITLE);
+	const char *artist = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_ARTIST);
+	const char *album = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_ALBUM);
+	char *subtitle;
+	char *markup;
+
+	if (view->priv->compact) {
+		const char *detail;
+		char *rating = NULL;
+
+		switch (view->priv->playlist_highlight_type) {
+		case RB_ENTRY_VIEW_COL_LAST_PLAYED:
+			detail = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_LAST_PLAYED_STR);
+			break;
+		case RB_ENTRY_VIEW_COL_FIRST_SEEN:
+			detail = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_FIRST_SEEN_STR);
+			break;
+		default:
+			rating = g_strdup_printf ("%.1f ★", rhythmdb_entry_get_double (entry, RHYTHMDB_PROP_RATING));
+			detail = rating;
+			break;
+		}
+		subtitle = g_strdup_printf ("%s · %s", artist ? artist : "", detail ? detail : "—");
+		g_free (rating);
+	} else if (album != NULL && album[0] != '\0') {
+		subtitle = g_strdup_printf ("%s · %s", artist ? artist : "", album);
+	} else {
+		subtitle = g_strdup (artist ? artist : "");
+	}
+
+	g_strdelimit (subtitle, "\r\n", ' ');
+	markup = g_markup_printf_escaped ("<b>%s</b>\n<span size='small' alpha='75%%'>%s</span>",
+					  title ? title : "", subtitle);
+	g_object_set (renderer, "markup", markup, NULL);
+	g_free (markup);
+	g_free (subtitle);
+	rhythmdb_entry_unref (entry);
+}
+
+void
+rb_entry_view_set_playlist_layout (RBEntryView *view, RBEntryViewColumn highlight)
+{
+	GtkTreeViewColumn *title = rb_entry_view_get_column (view, RB_ENTRY_VIEW_COL_TITLE);
+	GtkTreeViewColumn *index = g_hash_table_lookup (view->priv->column_key_map, "PlaylistTrack");
+	GtkCellRenderer *cover = gtk_cell_renderer_pixbuf_new ();
+	GList *renderers = gtk_cell_layout_get_cells (GTK_CELL_LAYOUT (title));
+	GtkCellRenderer *text = renderers->data;
+
+	g_list_free (renderers);
+	view->priv->playlist_highlight = rb_entry_view_get_column (view, highlight);
+	view->priv->playlist_highlight_type = highlight;
+	view->priv->playlist_art_store = rb_ext_db_new ("album-art");
+	view->priv->playlist_thumbnails = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, playlist_texture_unref);
+	g_signal_connect_object (view->priv->playlist_art_store, "added", G_CALLBACK (playlist_art_added_cb), view, 0);
+
+	if (index != NULL)
+		gtk_tree_view_column_set_visible (index, FALSE);
+	gtk_widget_add_css_class (GTK_WIDGET (view), "playlist-track-list");
+	gtk_tree_view_column_set_spacing (title, 10);
+	gtk_tree_view_column_pack_start (title, cover, FALSE);
+	gtk_cell_layout_reorder (GTK_CELL_LAYOUT (title), cover, 0);
+	g_object_set (cover, "ypad", 6, "icon-size", GTK_ICON_SIZE_LARGE, NULL);
+	gtk_cell_renderer_set_fixed_size (cover, PLAYLIST_COVER_SIZE, PLAYLIST_COVER_SIZE + 12);
+	gtk_tree_view_column_set_cell_data_func (title, cover, playlist_cover_cell_data_cb, view, NULL);
+	g_object_set (text, "single-paragraph-mode", FALSE, NULL);
+	gtk_tree_view_column_set_cell_data_func (title, text, playlist_title_cell_data_cb, view, NULL);
+	rb_entry_view_sync_columns_visible (view);
+}
+
+static void
+rb_entry_view_sync_empty_message (RBEntryView *view)
+{
+	gboolean empty;
+
+	if (view->priv->empty_message == NULL)
+		return;
+
+	empty = view->priv->model == NULL ||
+		gtk_tree_model_iter_n_children (GTK_TREE_MODEL (view->priv->model), NULL) == 0;
+	gtk_widget_set_visible (view->priv->empty_message, empty);
+	gtk_tree_view_set_headers_visible (GTK_TREE_VIEW (view->priv->treeview), !empty);
+}
+
+void
+rb_entry_view_set_empty_message (RBEntryView *view, const char *message)
+{
+	if (view->priv->empty_message == NULL) {
+		view->priv->empty_message = gtk_label_new (NULL);
+		gtk_widget_add_css_class (view->priv->empty_message, "playlist-empty");
+		gtk_widget_add_css_class (view->priv->empty_message, "dim-label");
+		gtk_label_set_wrap (GTK_LABEL (view->priv->empty_message), TRUE);
+		gtk_label_set_justify (GTK_LABEL (view->priv->empty_message), GTK_JUSTIFY_CENTER);
+		gtk_widget_set_halign (view->priv->empty_message, GTK_ALIGN_CENTER);
+		gtk_widget_set_valign (view->priv->empty_message, GTK_ALIGN_CENTER);
+		gtk_widget_set_can_target (view->priv->empty_message, FALSE);
+		gtk_overlay_add_overlay (GTK_OVERLAY (view->priv->overlay), view->priv->empty_message);
+	}
+	gtk_label_set_text (GTK_LABEL (view->priv->empty_message), message);
+	rb_entry_view_sync_empty_message (view);
+}
+#endif
 
 static void
 rb_entry_view_sync_sorting (RBEntryView *view)
@@ -2579,6 +2759,9 @@ rb_entry_view_row_inserted_cb (GtkTreeModel *model,
 	RhythmDBEntry *entry = rhythmdb_query_model_tree_path_to_entry (RHYTHMDB_QUERY_MODEL (model), path);
 
 	rb_debug ("row added");
+#if GTK_MAJOR_VERSION >= 4
+	rb_entry_view_sync_empty_message (view);
+#endif
 	g_signal_emit (G_OBJECT (view), rb_entry_view_signals[ENTRY_ADDED], 0, entry);
 	rhythmdb_entry_unref (entry);
 }
@@ -2591,6 +2774,9 @@ rb_entry_view_row_deleted_cb (GtkTreeModel *model,
 	RhythmDBEntry *entry = rhythmdb_query_model_tree_path_to_entry (RHYTHMDB_QUERY_MODEL (model), path);
 
 	rb_debug ("row deleted");
+#if GTK_MAJOR_VERSION >= 4
+	rb_entry_view_sync_empty_message (view);
+#endif
 	g_signal_emit (G_OBJECT (view), rb_entry_view_signals[ENTRY_DELETED], 0, entry);
 	rhythmdb_entry_unref (entry);
 }
@@ -2871,6 +3057,23 @@ rb_entry_view_sync_columns_visible (RBEntryView *view)
 	GList *visible_properties = NULL;
 
 	g_return_if_fail (view != NULL);
+
+#if GTK_MAJOR_VERSION >= 4
+	if (view->priv->playlist_highlight != NULL) {
+		GHashTableIter iter;
+		gpointer propid;
+		GtkTreeViewColumn *column;
+
+		g_hash_table_iter_init (&iter, view->priv->propid_column_map);
+		while (g_hash_table_iter_next (&iter, &propid, (gpointer *) &column)) {
+			gtk_tree_view_column_set_visible (column,
+				GPOINTER_TO_INT (propid) == RHYTHMDB_PROP_TITLE ||
+				GPOINTER_TO_INT (propid) == RHYTHMDB_PROP_DURATION ||
+				(column == view->priv->playlist_highlight && !view->priv->compact));
+		}
+		return;
+	}
+#endif
 
 	if (view->priv->visible_columns != NULL) {
 		int i;

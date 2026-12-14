@@ -2,8 +2,7 @@
 /*
  *  Album grid and album detail page for browser sources (GTK 4 only).
  *
- *  The grid groups the entries of a query model by album name, the same
- *  way the album browser does.  Activating an album shows a page with its
+ *  The grid groups the entries of a query model by title and album artist.  Activating an album shows a page with its
  *  cover, details and track list.  Playback and browser filtering are left
  *  to the owning source through signals.
  */
@@ -14,6 +13,7 @@
 #include <glib/gi18n.h>
 
 #include "rb-album-view.h"
+#include "rb-alphabet-grid.h"
 #ifdef HAVE_LIBADWAITA
 #include <adwaita.h>
 #endif
@@ -33,10 +33,10 @@ struct _RBAlbumItem
 {
 	GObject parent;
 
+	char *key;
 	char *album;
 	char *artist;
 	char *sort_key;
-	gboolean various;
 	int year;
 	guint n_tracks;
 	gulong duration;
@@ -65,6 +65,7 @@ rb_album_item_finalize (GObject *object)
 {
 	RBAlbumItem *item = RB_ALBUM_ITEM (object);
 
+	g_free (item->key);
 	g_free (item->album);
 	g_free (item->artist);
 	g_free (item->sort_key);
@@ -109,19 +110,19 @@ rb_album_item_init (RBAlbumItem *item)
 }
 
 static const char *
-album_item_get_artist (RBAlbumItem *item)
+album_artist (RhythmDBEntry *entry)
 {
-	if (item->various)
-		return _("Various Artists");
-	return item->artist;
+	const char *artist = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_ALBUM_ARTIST);
+
+	if (artist == NULL || artist[0] == '\0' || g_strcmp0 (artist, _("Unknown")) == 0)
+		artist = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_ARTIST);
+	return artist ? artist : "";
 }
 
 static guint
 album_item_signature (RBAlbumItem *item)
 {
-	return (item->artist ? g_str_hash (item->artist) : 0) ^
-		(item->n_tracks * 31) ^ (guint) (item->duration * 17) ^
-		(item->year * 7) ^ (item->various ? 0x5bd1e995 : 0);
+	return (item->n_tracks * 31) ^ (guint) (item->duration * 17) ^ (item->year * 7);
 }
 
 static GdkTexture *
@@ -325,6 +326,14 @@ struct _RBAlbumView
 
 	RhythmDBQueryModel *model;
 	gulong model_handlers[3];
+	RhythmDBQueryModel *base_model;
+	gulong base_model_handlers[3];
+	GtkDropDown *facet_values;
+	GtkToggleButton *artist_tab;
+	GtkToggleButton *genre_tab;
+	RhythmDBPropType facet;
+	char *facet_value;
+	gboolean updating_facet;
 	guint rebuild_id;
 	gboolean dirty;
 
@@ -367,7 +376,7 @@ static guint signals[LAST_SIGNAL];
 
 G_DEFINE_FINAL_TYPE (RBAlbumView, rb_album_view, GTK_TYPE_BOX)
 
-static void rebuild_albums (RBAlbumView *view);
+static void rebuild_albums (RBAlbumView *view, gboolean update_facets);
 static void update_detail (RBAlbumView *view);
 
 static void
@@ -412,8 +421,8 @@ tile_texture_cb (RBAlbumItem *item, GParamSpec *pspec, GtkWidget *cover)
 	rb_album_cover_set_texture (cover, item->texture);
 }
 
-static void
-grid_setup_cb (GtkSignalListItemFactory *factory, GtkListItem *list_item, RBAlbumView *view)
+GtkWidget *
+rb_album_tile_new (const char *icon_name)
 {
 	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 2);
 	/* sized by CSS, so the compact layout can use smaller tiles */
@@ -423,6 +432,8 @@ grid_setup_cb (GtkSignalListItemFactory *factory, GtkListItem *list_item, RBAlbu
 
 	gtk_widget_add_css_class (box, "album-tile");
 	gtk_widget_add_css_class (cover, "album-tile-cover");
+	if (icon_name != NULL)
+		rb_album_cover_set_icon (cover, icon_name);
 	gtk_widget_set_halign (box, GTK_ALIGN_CENTER);
 	gtk_widget_set_valign (box, GTK_ALIGN_START);
 	gtk_widget_set_margin_bottom (cover, 6);
@@ -444,58 +455,70 @@ grid_setup_cb (GtkSignalListItemFactory *factory, GtkListItem *list_item, RBAlbu
 	g_object_set_data (G_OBJECT (box), "rb-tile-cover", cover);
 	g_object_set_data (G_OBJECT (box), "rb-tile-title", title);
 	g_object_set_data (G_OBJECT (box), "rb-tile-subtitle", subtitle);
-	gtk_list_item_set_child (list_item, box);
+	return box;
 }
 
-static void
-grid_bind_cb (GtkSignalListItemFactory *factory, GtkListItem *list_item, RBAlbumView *view)
+void
+rb_album_cover_set_icon (GtkWidget *cover, const char *icon_name)
 {
-	RBAlbumItem *item = gtk_list_item_get_item (list_item);
-	GtkWidget *box = gtk_list_item_get_child (list_item);
-	GtkWidget *cover = g_object_get_data (G_OBJECT (box), "rb-tile-cover");
-	char *subtitle;
-	char *tooltip;
-	gulong id;
+	GtkImage *image = g_object_get_data (G_OBJECT (cover), "rb-cover-icon");
 
-	gtk_label_set_text (GTK_LABEL (g_object_get_data (G_OBJECT (box), "rb-tile-title")), item->album);
-	if (item->year > 0)
-		subtitle = g_strdup_printf ("%s • %d", album_item_get_artist (item), item->year);
-	else
-		subtitle = g_strdup (album_item_get_artist (item));
-	gtk_label_set_text (GTK_LABEL (g_object_get_data (G_OBJECT (box), "rb-tile-subtitle")), subtitle);
+	gtk_image_set_from_icon_name (image, icon_name);
+}
 
-	tooltip = g_strdup_printf ("%s\n%s", item->album, subtitle);
-	gtk_widget_set_tooltip_text (box, tooltip);
+GtkWidget *
+rb_album_tile_get_cover (GtkWidget *tile)
+{
+	return g_object_get_data (G_OBJECT (tile), "rb-tile-cover");
+}
+
+void
+rb_album_tile_set_info (GtkWidget *tile, const char *title, const char *subtitle)
+{
+	GtkLabel *title_label = g_object_get_data (G_OBJECT (tile), "rb-tile-title");
+	GtkLabel *subtitle_label = g_object_get_data (G_OBJECT (tile), "rb-tile-subtitle");
+	char *tooltip = g_strdup_printf ("%s\n%s", title, subtitle);
+
+	gtk_label_set_text (title_label, title);
+	gtk_label_set_text (subtitle_label, subtitle);
+	gtk_widget_set_tooltip_text (tile, tooltip);
 	g_free (tooltip);
+}
+
+static const char *
+album_tile_title (GObject *item)
+{
+	return RB_ALBUM_ITEM (item)->album;
+}
+
+static GtkWidget *
+create_album_tile (GObject *object, gpointer data)
+{
+	RBAlbumView *view = data;
+	RBAlbumItem *item = RB_ALBUM_ITEM (object);
+	GtkWidget *tile = rb_album_tile_new (NULL);
+	GtkWidget *cover = rb_album_tile_get_cover (tile);
+	char *subtitle;
+
+	if (item->year > 0)
+		subtitle = g_strdup_printf ("%s • %d", item->artist, item->year);
+	else
+		subtitle = g_strdup (item->artist);
+	rb_album_tile_set_info (tile, item->album, subtitle);
 	g_free (subtitle);
 
 	rb_album_cover_set_texture (cover, item->texture);
-	id = g_signal_connect (item, "notify::texture", G_CALLBACK (tile_texture_cb), cover);
-	g_object_set_data (G_OBJECT (list_item), "rb-texture-handler", GSIZE_TO_POINTER (id));
-
+	g_signal_connect_object (item, "notify::texture", G_CALLBACK (tile_texture_cb), cover, 0);
 	request_art (view, item);
+	return tile;
 }
 
 static void
-grid_unbind_cb (GtkSignalListItemFactory *factory, GtkListItem *list_item, RBAlbumView *view)
+grid_activate_cb (RBAlphabetGrid *grid, GObject *object, RBAlbumView *view)
 {
-	RBAlbumItem *item = gtk_list_item_get_item (list_item);
-	gulong id = GPOINTER_TO_SIZE (g_object_get_data (G_OBJECT (list_item), "rb-texture-handler"));
+	RBAlbumItem *item = RB_ALBUM_ITEM (object);
 
-	if (item != NULL && id != 0)
-		g_signal_handler_disconnect (item, id);
-	g_object_set_data (G_OBJECT (list_item), "rb-texture-handler", NULL);
-}
-
-static void
-grid_activate_cb (GtkGridView *grid, guint position, RBAlbumView *view)
-{
-	RBAlbumItem *item = g_list_model_get_item (G_LIST_MODEL (view->albums), position);
-
-	if (item != NULL) {
-		g_signal_emit (view, signals[ALBUM_ACTIVATED], 0, item->album);
-		g_object_unref (item);
-	}
+	g_signal_emit (view, signals[ALBUM_ACTIVATED], 0, item->key);
 }
 
 /* building the album list */
@@ -504,39 +527,37 @@ static void
 add_entry (RBAlbumView *view, GHashTable *found, GPtrArray *list, RhythmDBEntry *entry)
 {
 	const char *album = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_ALBUM);
-	const char *artist = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_ALBUM_ARTIST);
+	const char *artist = album_artist (entry);
 	RBAlbumItem *item;
+	char *key;
 	gulong date;
 	guint rank;
 
 	if (album == NULL)
 		return;
-	if (artist == NULL || artist[0] == '\0')
-		artist = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_ARTIST);
 
-	item = g_hash_table_lookup (found, album);
+	key = g_strdup_printf ("%" G_GSIZE_FORMAT ":%s%s", strlen (album), album, artist);
+	item = g_hash_table_lookup (found, key);
 	if (item == NULL) {
-		item = g_hash_table_lookup (view->items, album);
+		item = g_hash_table_lookup (view->items, key);
 		if (item == NULL) {
 			item = g_object_new (RB_TYPE_ALBUM_ITEM, NULL);
+			item->key = g_steal_pointer (&key);
 			item->album = g_strdup (album);
-			g_hash_table_insert (view->items, item->album, item);
+			item->artist = g_strdup (artist);
+			g_hash_table_insert (view->items, item->key, item);
 		}
 
 		item->signature = album_item_signature (item);
-		g_free (item->artist);
-		item->artist = g_strdup (artist);
-		item->various = FALSE;
 		item->year = 0;
 		item->n_tracks = 0;
 		item->duration = 0;
 		item->rank = G_MAXUINT;
 
-		g_hash_table_insert (found, item->album, item);
+		g_hash_table_insert (found, item->key, item);
 		g_ptr_array_add (list, item);
-	} else if (!item->various && g_strcmp0 (item->artist, artist) != 0) {
-		item->various = TRUE;
 	}
+	g_free (key);
 
 	item->n_tracks++;
 	item->duration += rhythmdb_entry_get_ulong (entry, RHYTHMDB_PROP_DURATION);
@@ -569,10 +590,45 @@ compare_items (gconstpointer a, gconstpointer b)
 	return strcmp (ia->sort_key, ib->sort_key);
 }
 
+static gint
+compare_facet_values (gconstpointer a, gconstpointer b)
+{
+	return g_utf8_collate (a, b);
+}
+
 static void
-rebuild_albums (RBAlbumView *view)
+update_facet_values (RBAlbumView *view, GHashTable *values)
+{
+	GtkStringList *model;
+	GList *labels, *l;
+	guint index = 1;
+	guint selected = 0;
+
+	model = gtk_string_list_new (NULL);
+	gtk_string_list_append (model, _("All"));
+	labels = g_list_sort (g_hash_table_get_keys (values), compare_facet_values);
+	for (l = labels; l != NULL; l = l->next) {
+		gtk_string_list_append (model, l->data);
+		if (g_strcmp0 (view->facet_value, l->data) == 0)
+			selected = index;
+		index++;
+	}
+	g_list_free (labels);
+
+	if (selected == 0)
+		g_clear_pointer (&view->facet_value, g_free);
+	view->updating_facet = TRUE;
+	gtk_drop_down_set_model (view->facet_values, G_LIST_MODEL (model));
+	gtk_drop_down_set_selected (view->facet_values, selected);
+	view->updating_facet = FALSE;
+	g_object_unref (model);
+}
+
+static void
+rebuild_albums (RBAlbumView *view, gboolean update_facets)
 {
 	GHashTable *found;
+	GHashTable *values = NULL;
 	GPtrArray *list;
 	GtkTreeIter iter;
 	guint n_items;
@@ -584,11 +640,30 @@ rebuild_albums (RBAlbumView *view)
 	found = g_hash_table_new (g_str_hash, g_str_equal);
 	list = g_ptr_array_new ();
 
+	if (view->facet != 0 && update_facets) {
+		values = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+		if (view->model != NULL &&
+		    gtk_tree_model_get_iter_first (GTK_TREE_MODEL (view->model), &iter)) {
+			do {
+				RhythmDBEntry *entry = rhythmdb_query_model_iter_to_entry (view->model, &iter);
+				const char *value = rhythmdb_entry_get_string (entry, view->facet);
+
+				if (value != NULL && value[0] != '\0' && !g_hash_table_contains (values, value))
+					g_hash_table_add (values, g_strdup (value));
+				rhythmdb_entry_unref (entry);
+			} while (gtk_tree_model_iter_next (GTK_TREE_MODEL (view->model), &iter));
+		}
+		update_facet_values (view, values);
+		g_hash_table_unref (values);
+	}
+
 	if (view->model != NULL &&
 	    gtk_tree_model_get_iter_first (GTK_TREE_MODEL (view->model), &iter)) {
 		do {
 			RhythmDBEntry *entry = rhythmdb_query_model_iter_to_entry (view->model, &iter);
-			add_entry (view, found, list, entry);
+			if (view->facet_value == NULL ||
+			    g_strcmp0 (view->facet_value, rhythmdb_entry_get_string (entry, view->facet)) == 0)
+				add_entry (view, found, list, entry);
 			rhythmdb_entry_unref (entry);
 		} while (gtk_tree_model_iter_next (GTK_TREE_MODEL (view->model), &iter));
 	}
@@ -597,7 +672,7 @@ rebuild_albums (RBAlbumView *view)
 		RBAlbumItem *item = g_ptr_array_index (list, i);
 		char *key;
 
-		key = g_strdup_printf ("%s\001%s", album_item_get_artist (item), item->album);
+		key = g_strdup_printf ("%s\001%s", item->artist, item->album);
 		g_free (item->sort_key);
 		item->sort_key = g_utf8_collate_key (key, -1);
 		g_free (key);
@@ -634,7 +709,7 @@ static gboolean
 rebuild_timeout_cb (RBAlbumView *view)
 {
 	view->rebuild_id = 0;
-	rebuild_albums (view);
+	rebuild_albums (view, TRUE);
 	return G_SOURCE_REMOVE;
 }
 
@@ -666,7 +741,7 @@ static void
 view_map_cb (GtkWidget *widget, RBAlbumView *view)
 {
 	if (view->dirty)
-		rebuild_albums (view);
+		rebuild_albums (view, TRUE);
 }
 
 /* album page */
@@ -674,8 +749,9 @@ view_map_cb (GtkWidget *widget, RBAlbumView *view)
 static gboolean
 entry_is_in_album (RBAlbumView *view, RhythmDBEntry *entry)
 {
-	return entry != NULL && view->album != NULL &&
-		g_strcmp0 (rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_ALBUM), view->album) == 0;
+	return entry != NULL && view->current != NULL &&
+		g_strcmp0 (rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_ALBUM), view->current->album) == 0 &&
+		g_strcmp0 (album_artist (entry), view->current->artist) == 0;
 }
 
 static void
@@ -826,30 +902,47 @@ compare_tracks (gconstpointer a, gconstpointer b)
 }
 
 static void
+clear_tracks (RBAlbumView *view)
+{
+	GtkWidget *row;
+
+	while ((row = gtk_widget_get_first_child (view->tracks)) != NULL)
+		gtk_list_box_remove (GTK_LIST_BOX (view->tracks), row);
+}
+
+static void
 rebuild_tracks (RBAlbumView *view)
 {
 	GPtrArray *entries = g_ptr_array_new_with_free_func ((GDestroyNotify) rhythmdb_entry_unref);
+	RhythmDBQueryModel *model = view->base_model ? view->base_model : view->model;
 	GtkTreeIter iter;
+	gulong duration = 0;
+	char *count;
 	guint i;
 
-	gtk_list_box_remove_all (GTK_LIST_BOX (view->tracks));
+	clear_tracks (view);
 
-	if (view->model != NULL &&
-	    gtk_tree_model_get_iter_first (GTK_TREE_MODEL (view->model), &iter)) {
+	if (model != NULL && gtk_tree_model_get_iter_first (GTK_TREE_MODEL (model), &iter)) {
 		do {
-			RhythmDBEntry *entry = rhythmdb_query_model_iter_to_entry (view->model, &iter);
+			RhythmDBEntry *entry = rhythmdb_query_model_iter_to_entry (model, &iter);
 			if (entry_is_in_album (view, entry))
 				g_ptr_array_add (entries, entry);
 			else
 				rhythmdb_entry_unref (entry);
-		} while (gtk_tree_model_iter_next (GTK_TREE_MODEL (view->model), &iter));
+		} while (gtk_tree_model_iter_next (GTK_TREE_MODEL (model), &iter));
 	}
 
 	g_ptr_array_sort (entries, compare_tracks);
 	for (i = 0; i < entries->len; i++) {
-		gtk_list_box_append (GTK_LIST_BOX (view->tracks),
-				     track_row_new (g_ptr_array_index (entries, i), i + 1));
+		RhythmDBEntry *entry = g_ptr_array_index (entries, i);
+
+		gtk_list_box_append (GTK_LIST_BOX (view->tracks), track_row_new (entry, i + 1));
+		duration += rhythmdb_entry_get_ulong (entry, RHYTHMDB_PROP_DURATION);
 	}
+	count = rhythmdb_compute_status_normal (entries->len, duration, 0, "%d song", "%d songs");
+	gtk_label_set_text (GTK_LABEL (view->detail_count), count);
+	gtk_widget_set_sensitive (view->play_button, entries->len > 0);
+	g_free (count);
 	g_ptr_array_unref (entries);
 
 	update_playing (view);
@@ -909,8 +1002,8 @@ update_detail (RBAlbumView *view)
 
 	set_current_item (view, item);
 
-	gtk_label_set_text (GTK_LABEL (view->detail_title), view->album);
-	gtk_label_set_text (GTK_LABEL (view->detail_artist), item ? album_item_get_artist (item) : "");
+	gtk_label_set_text (GTK_LABEL (view->detail_title), item ? item->album : "");
+	gtk_label_set_text (GTK_LABEL (view->detail_artist), item ? item->artist : "");
 
 	if (item != NULL && item->year > 0)
 		str = g_strdup_printf ("%s • %d", _("Album"), item->year);
@@ -919,13 +1012,6 @@ update_detail (RBAlbumView *view)
 	gtk_label_set_text (GTK_LABEL (view->detail_meta), str);
 	g_free (str);
 
-	if (item != NULL) {
-		str = rhythmdb_compute_status_normal (item->n_tracks, item->duration, 0, "%d song", "%d songs");
-		gtk_label_set_text (GTK_LABEL (view->detail_count), str);
-		g_free (str);
-	} else {
-		gtk_label_set_text (GTK_LABEL (view->detail_count), "");
-	}
 
 	rb_album_cover_set_texture (view->detail_cover, item ? item->texture : NULL);
 	update_colors (view);
@@ -971,32 +1057,88 @@ track_activated_cb (GtkListBox *box, GtkListBoxRow *row, RBAlbumView *view)
 		rhythmdb_entry_unref (playing_entry);
 }
 
+static void
+facet_tab_toggled_cb (GtkToggleButton *button, RBAlbumView *view)
+{
+	if (!gtk_toggle_button_get_active (button))
+		return;
+
+	if (button == view->artist_tab)
+		view->facet = RHYTHMDB_PROP_ARTIST;
+	else if (button == view->genre_tab)
+		view->facet = RHYTHMDB_PROP_GENRE;
+	else
+		view->facet = 0;
+
+	g_clear_pointer (&view->facet_value, g_free);
+	gtk_widget_set_visible (GTK_WIDGET (view->facet_values), view->facet != 0);
+	rebuild_albums (view, TRUE);
+}
+
+static void
+facet_value_changed_cb (GtkDropDown *dropdown, GParamSpec *pspec, RBAlbumView *view)
+{
+	GtkStringObject *item;
+
+	if (view->updating_facet)
+		return;
+
+	g_clear_pointer (&view->facet_value, g_free);
+	item = gtk_drop_down_get_selected_item (dropdown);
+	if (item != NULL && gtk_drop_down_get_selected (dropdown) != 0)
+		view->facet_value = g_strdup (gtk_string_object_get_string (item));
+	rebuild_albums (view, FALSE);
+}
+
+static GtkWidget *
+build_facet_bar (RBAlbumView *view)
+{
+	GtkFlowBox *bar = GTK_FLOW_BOX (gtk_flow_box_new ());
+	GtkWidget *tabs = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	GtkToggleButton *albums = GTK_TOGGLE_BUTTON (gtk_toggle_button_new_with_label (_("Albums")));
+
+	gtk_widget_add_css_class (GTK_WIDGET (bar), "album-filters");
+	gtk_widget_set_halign (GTK_WIDGET (bar), GTK_ALIGN_START);
+	gtk_flow_box_set_selection_mode (bar, GTK_SELECTION_NONE);
+	gtk_flow_box_set_max_children_per_line (bar, 2);
+	gtk_flow_box_set_column_spacing (bar, 8);
+	gtk_flow_box_set_row_spacing (bar, 6);
+	gtk_widget_add_css_class (tabs, "linked");
+	gtk_widget_set_halign (tabs, GTK_ALIGN_START);
+
+	view->artist_tab = GTK_TOGGLE_BUTTON (gtk_toggle_button_new_with_label (_("Artists")));
+	view->genre_tab = GTK_TOGGLE_BUTTON (gtk_toggle_button_new_with_label (_("Genres")));
+	gtk_toggle_button_set_group (view->artist_tab, albums);
+	gtk_toggle_button_set_group (view->genre_tab, albums);
+	gtk_toggle_button_set_active (albums, TRUE);
+	gtk_box_append (GTK_BOX (tabs), GTK_WIDGET (albums));
+	gtk_box_append (GTK_BOX (tabs), GTK_WIDGET (view->artist_tab));
+	gtk_box_append (GTK_BOX (tabs), GTK_WIDGET (view->genre_tab));
+	gtk_flow_box_insert (bar, tabs, -1);
+
+	view->facet_values = GTK_DROP_DOWN (gtk_drop_down_new (NULL,
+					gtk_property_expression_new (GTK_TYPE_STRING_OBJECT, NULL, "string")));
+	gtk_drop_down_set_enable_search (view->facet_values, TRUE);
+	gtk_widget_set_halign (GTK_WIDGET (view->facet_values), GTK_ALIGN_START);
+	gtk_widget_set_visible (GTK_WIDGET (view->facet_values), FALSE);
+	gtk_flow_box_insert (bar, GTK_WIDGET (view->facet_values), -1);
+
+	g_signal_connect (albums, "toggled", G_CALLBACK (facet_tab_toggled_cb), view);
+	g_signal_connect (view->artist_tab, "toggled", G_CALLBACK (facet_tab_toggled_cb), view);
+	g_signal_connect (view->genre_tab, "toggled", G_CALLBACK (facet_tab_toggled_cb), view);
+	g_signal_connect (view->facet_values, "notify::selected", G_CALLBACK (facet_value_changed_cb), view);
+	return GTK_WIDGET (bar);
+}
+
 static GtkWidget *
 build_grid_page (RBAlbumView *view)
 {
-	GtkListItemFactory *factory;
-	GtkSelectionModel *selection;
 	GtkWidget *overlay;
-	GtkWidget *scrolled;
+	GtkWidget *page;
 
 	view->albums = g_list_store_new (RB_TYPE_ALBUM_ITEM);
-	selection = GTK_SELECTION_MODEL (gtk_no_selection_new (G_LIST_MODEL (g_object_ref (view->albums))));
-
-	factory = gtk_signal_list_item_factory_new ();
-	g_signal_connect (factory, "setup", G_CALLBACK (grid_setup_cb), view);
-	g_signal_connect (factory, "bind", G_CALLBACK (grid_bind_cb), view);
-	g_signal_connect (factory, "unbind", G_CALLBACK (grid_unbind_cb), view);
-
-	view->grid = gtk_grid_view_new (selection, factory);
-	gtk_widget_add_css_class (view->grid, "album-grid");
-	gtk_grid_view_set_min_columns (GTK_GRID_VIEW (view->grid), 1);
-	gtk_grid_view_set_max_columns (GTK_GRID_VIEW (view->grid), 32);
-	gtk_grid_view_set_single_click_activate (GTK_GRID_VIEW (view->grid), TRUE);
-	g_signal_connect (view->grid, "activate", G_CALLBACK (grid_activate_cb), view);
-
-	scrolled = gtk_scrolled_window_new ();
-	gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scrolled), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled), view->grid);
+	view->grid = rb_alphabet_grid_new (G_LIST_MODEL (view->albums), album_tile_title, create_album_tile, view);
+	g_signal_connect (view->grid, "item-activated", G_CALLBACK (grid_activate_cb), view);
 
 	view->empty = gtk_label_new (_("No albums found"));
 	gtk_widget_add_css_class (view->empty, "dim-label");
@@ -1006,9 +1148,13 @@ build_grid_page (RBAlbumView *view)
 	gtk_widget_set_can_target (view->empty, FALSE);
 
 	overlay = gtk_overlay_new ();
-	gtk_overlay_set_child (GTK_OVERLAY (overlay), scrolled);
+	gtk_overlay_set_child (GTK_OVERLAY (overlay), view->grid);
 	gtk_overlay_add_overlay (GTK_OVERLAY (overlay), view->empty);
-	return overlay;
+	gtk_widget_set_vexpand (overlay, TRUE);
+	page = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
+	gtk_box_append (GTK_BOX (page), build_facet_bar (view));
+	gtk_box_append (GTK_BOX (page), overlay);
+	return page;
 }
 
 static GtkWidget *
@@ -1065,7 +1211,7 @@ build_detail_page (RBAlbumView *view)
 	gtk_box_append (GTK_BOX (body), info_scroll);
 	view->info_scroll = info_scroll;
 
-	view->detail_cover = rb_album_cover_new (DETAIL_SIZE);
+	view->detail_cover = rb_album_cover_new (0);
 	gtk_widget_add_css_class (view->detail_cover, "album-cover-large");
 	gtk_widget_set_margin_bottom (view->detail_cover, 14);
 	gtk_box_append (GTK_BOX (info), view->detail_cover);
@@ -1125,12 +1271,14 @@ static void
 compact_applied_cb (AdwBreakpoint *breakpoint, RBAlbumView *view)
 {
 	gtk_widget_add_css_class (GTK_WIDGET (view), "compact");
+	gtk_box_set_spacing (GTK_BOX (view->body), 10);
 }
 
 static void
 compact_unapplied_cb (AdwBreakpoint *breakpoint, RBAlbumView *view)
 {
 	gtk_widget_remove_css_class (GTK_WIDGET (view), "compact");
+	gtk_box_set_spacing (GTK_BOX (view->body), 28);
 }
 
 static void
@@ -1181,6 +1329,7 @@ rb_album_view_dispose (GObject *object)
 
 	g_clear_handle_id (&view->rebuild_id, g_source_remove);
 	rb_album_view_set_model (view, NULL);
+	rb_album_view_set_base_model (view, NULL);
 	set_current_item (view, NULL);
 
 	if (view->css != NULL) {
@@ -1205,6 +1354,7 @@ rb_album_view_finalize (GObject *object)
 
 	g_free (view->album);
 	g_free (view->css_class);
+	g_free (view->facet_value);
 
 	G_OBJECT_CLASS (rb_album_view_parent_class)->finalize (object);
 }
@@ -1220,7 +1370,7 @@ rb_album_view_class_init (RBAlbumViewClass *klass)
 	/**
 	 * RBAlbumView::album-activated:
 	 * @view: the #RBAlbumView
-	 * @album: the album name
+	 * @album: the album key
 	 *
 	 * Emitted when the user opens an album in the grid.
 	 */
@@ -1270,6 +1420,7 @@ rb_album_view_init (RBAlbumView *view)
 	view->items = g_hash_table_new_full (g_str_hash, g_str_equal, NULL, g_object_unref);
 
 	view->stack = gtk_stack_new ();
+	gtk_stack_set_hhomogeneous (GTK_STACK (view->stack), FALSE);
 	gtk_stack_set_transition_type (GTK_STACK (view->stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
 	gtk_stack_set_vhomogeneous (GTK_STACK (view->stack), FALSE);
 	gtk_widget_set_vexpand (view->stack, TRUE);
@@ -1312,43 +1463,72 @@ rb_album_view_new (RhythmDB *db, RBShellPlayer *player)
 	return view;
 }
 
+static void
+set_model (RBAlbumView *view, RhythmDBQueryModel **slot, gulong handlers[3], RhythmDBQueryModel *model)
+{
+	if (*slot == model)
+		return;
+
+	if (*slot != NULL) {
+		guint i;
+
+		for (i = 0; i < 3; i++)
+			g_clear_signal_handler (&handlers[i], *slot);
+		g_clear_object (slot);
+	}
+
+	if (model != NULL) {
+		*slot = g_object_ref (model);
+		handlers[0] = g_signal_connect (model, "row-inserted", G_CALLBACK (row_inserted_cb), view);
+		handlers[1] = g_signal_connect (model, "row-changed", G_CALLBACK (row_inserted_cb), view);
+		handlers[2] = g_signal_connect (model, "row-deleted", G_CALLBACK (row_deleted_cb), view);
+		schedule_rebuild (view);
+	}
+}
+
 /**
  * rb_album_view_set_model:
  * @view: the #RBAlbumView
- * @model: (nullable): the #RhythmDBQueryModel to take albums from
- *
- * Sets the entries the albums are built from.
+ * @model: (nullable): the search results to use for the grid and its filters
  */
 void
 rb_album_view_set_model (RBAlbumView *view, RhythmDBQueryModel *model)
 {
-	if (view->model == model)
-		return;
+	set_model (view, &view->model, view->model_handlers, model);
+}
 
-	if (view->model != NULL) {
-		guint i;
-		for (i = 0; i < G_N_ELEMENTS (view->model_handlers); i++)
-			g_clear_signal_handler (&view->model_handlers[i], view->model);
-		g_clear_object (&view->model);
+/**
+ * rb_album_view_set_base_model:
+ * @view: the #RBAlbumView
+ * @model: (nullable): the unfiltered source model used to open complete albums
+ */
+void
+rb_album_view_set_base_model (RBAlbumView *view, RhythmDBQueryModel *model)
+{
+	set_model (view, &view->base_model, view->base_model_handlers, model);
+}
+
+RhythmDBQueryModel *
+rb_album_view_create_track_model (RBAlbumView *view)
+{
+	RhythmDBQueryModel *model = rhythmdb_query_model_new_empty (view->db);
+	GtkWidget *row;
+
+	for (row = gtk_widget_get_first_child (view->tracks); row != NULL; row = gtk_widget_get_next_sibling (row)) {
+		RhythmDBEntry *entry = g_object_get_data (G_OBJECT (row), "rb-entry");
+
+		if (entry != NULL)
+			rhythmdb_query_model_add_entry (model, entry, -1);
 	}
-
-	if (model != NULL) {
-		view->model = g_object_ref (model);
-		view->model_handlers[0] = g_signal_connect (model, "row-inserted", G_CALLBACK (row_inserted_cb), view);
-		view->model_handlers[1] = g_signal_connect (model, "row-changed", G_CALLBACK (row_inserted_cb), view);
-		view->model_handlers[2] = g_signal_connect (model, "row-deleted", G_CALLBACK (row_deleted_cb), view);
-	}
-
-	if (view->albums != NULL)
-		schedule_rebuild (view);
+	return model;
 }
 
 /**
  * rb_album_view_show_album:
  * @view: the #RBAlbumView
- * @album: the album to show
+ * @album: the album key from the activation signal
  *
- * Shows the detail page for @album.
+ * Shows the detail page for the selected album.
  */
 void
 rb_album_view_show_album (RBAlbumView *view, const char *album)
@@ -1356,7 +1536,7 @@ rb_album_view_show_album (RBAlbumView *view, const char *album)
 	g_free (view->album);
 	view->album = g_strdup (album);
 	if (view->dirty)
-		rebuild_albums (view);
+		rebuild_albums (view, TRUE);
 	update_detail (view);
 	gtk_stack_set_visible_child_name (GTK_STACK (view->stack), "album");
 	gtk_adjustment_set_value (gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (view->tracks_scroll)), 0);
@@ -1373,7 +1553,7 @@ rb_album_view_show_grid (RBAlbumView *view)
 {
 	g_clear_pointer (&view->album, g_free);
 	set_current_item (view, NULL);
-	gtk_list_box_remove_all (GTK_LIST_BOX (view->tracks));
+	clear_tracks (view);
 	gtk_stack_set_visible_child_name (GTK_STACK (view->stack), "grid");
 }
 
@@ -1381,7 +1561,7 @@ rb_album_view_show_grid (RBAlbumView *view)
  * rb_album_view_get_album:
  * @view: the #RBAlbumView
  *
- * Return value: (nullable): the album shown in the detail page, if any
+ * Return value: (nullable): the key of the album shown, if any
  */
 const char *
 rb_album_view_get_album (RBAlbumView *view)

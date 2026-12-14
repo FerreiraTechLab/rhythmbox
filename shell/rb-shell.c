@@ -267,7 +267,7 @@ struct _RBShellPrivate
 	GtkWidget *paned;
 	GtkWidget *right_paned;
 	RBDisplayPageTree *display_page_tree;
-	GtkWidget *notebook;
+	GtkWidget *page_container;
 	GtkWidget *queue_paned;
 	GtkWidget *queue_sidebar;
 	GtkWidget *menu_button;
@@ -675,11 +675,15 @@ construct_widgets (RBShell *shell)
 	g_signal_connect_object (shell->priv->display_page_tree, "selected",
 				 G_CALLBACK (display_page_selected_cb), shell, 0);
 
-	shell->priv->notebook = gtk_notebook_new ();
-	gtk_widget_show (shell->priv->notebook);
-	gtk_notebook_set_show_tabs (GTK_NOTEBOOK (shell->priv->notebook), FALSE);
-	gtk_notebook_set_show_border (GTK_NOTEBOOK (shell->priv->notebook), FALSE);
-#if GTK_MAJOR_VERSION < 4
+#if GTK_MAJOR_VERSION >= 4
+	shell->priv->page_container = gtk_stack_new ();
+	gtk_stack_set_hhomogeneous (GTK_STACK (shell->priv->page_container), FALSE);
+	gtk_stack_set_vhomogeneous (GTK_STACK (shell->priv->page_container), FALSE);
+#else
+	shell->priv->page_container = gtk_notebook_new ();
+	gtk_widget_show (shell->priv->page_container);
+	gtk_notebook_set_show_tabs (GTK_NOTEBOOK (shell->priv->page_container), FALSE);
+	gtk_notebook_set_show_border (GTK_NOTEBOOK (shell->priv->page_container), FALSE);
 	g_signal_connect_object (shell->priv->display_page_tree,
 				 "size-allocate",
 				 G_CALLBACK (paned_size_allocate_cb),
@@ -755,7 +759,7 @@ construct_widgets (RBShell *shell)
 		gtk_widget_show (shell->priv->queue_paned);
 
 		shell_pack_box (GTK_BOX (vbox2),
-				    shell->priv->notebook,
+				    shell->priv->page_container,
 				    TRUE, TRUE);
 		shell_pack_box (GTK_BOX (vbox2),
 				    GTK_WIDGET (shell->priv->bottom_container),
@@ -812,6 +816,7 @@ construct_widgets (RBShell *shell)
 	/* the library and the full-window "now playing" page share the space above the player */
 	shell->priv->main_stack = gtk_stack_new ();
 	gtk_stack_set_transition_type (GTK_STACK (shell->priv->main_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+	gtk_stack_set_hhomogeneous (GTK_STACK (shell->priv->main_stack), FALSE);
 	gtk_stack_set_vhomogeneous (GTK_STACK (shell->priv->main_stack), FALSE);
 	gtk_widget_set_vexpand (shell->priv->main_stack, TRUE);
 	gtk_stack_add_named (GTK_STACK (shell->priv->main_stack), shell->priv->paned, "library");
@@ -985,8 +990,12 @@ construct_load_ui (RBShell *shell)
 	/* this seems a bit unnecessary */
 	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (gtk_builder_get_object (builder, "shuffle-button")),
 						g_variant_new_boolean (TRUE));
+#if GTK_MAJOR_VERSION >= 4
+	rb_header_setup_repeat_button (GTK_BUTTON (gtk_builder_get_object (builder, "repeat-button")));
+#else
 	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (gtk_builder_get_object (builder, "repeat-button")),
 						g_variant_new_boolean (TRUE));
+#endif
 
 #if GTK_MAJOR_VERSION >= 4
 	{
@@ -2544,9 +2553,13 @@ rb_shell_append_display_page (RBShell *shell, RBDisplayPage *page, RBDisplayPage
 	g_signal_connect_object (G_OBJECT (page), "deleted",
 				 G_CALLBACK (rb_shell_display_page_deleted_cb), shell, 0);
 
-	gtk_notebook_append_page (GTK_NOTEBOOK (shell->priv->notebook),
+#if GTK_MAJOR_VERSION >= 4
+	gtk_stack_add_child (GTK_STACK (shell->priv->page_container), GTK_WIDGET (page));
+#else
+	gtk_notebook_append_page (GTK_NOTEBOOK (shell->priv->page_container),
 				  GTK_WIDGET (page),
 				  gtk_label_new (""));
+#endif
 	gtk_widget_show (GTK_WIDGET (page));
 
 	rb_display_page_model_add_page (shell->priv->display_page_model, page, parent);
@@ -2614,9 +2627,13 @@ rb_shell_display_page_deleted_cb (RBDisplayPage *page, RBShell *shell)
 	}
 
 	rb_display_page_model_remove_page (shell->priv->display_page_model, page);
-	gtk_notebook_remove_page (GTK_NOTEBOOK (shell->priv->notebook),
-				  gtk_notebook_page_num (GTK_NOTEBOOK (shell->priv->notebook),
+#if GTK_MAJOR_VERSION >= 4
+	gtk_stack_remove (GTK_STACK (shell->priv->page_container), GTK_WIDGET (page));
+#else
+	gtk_notebook_remove_page (GTK_NOTEBOOK (shell->priv->page_container),
+				  gtk_notebook_page_num (GTK_NOTEBOOK (shell->priv->page_container),
 							 GTK_WIDGET (page)));
+#endif
 }
 
 static void
@@ -2783,7 +2800,9 @@ page_name_changed_cb (RBDisplayPage *page, GParamSpec *pspec, RBShell *shell)
 static void
 rb_shell_select_page (RBShell *shell, RBDisplayPage *page)
 {
+#if GTK_MAJOR_VERSION < 4
 	int pagenum;
+#endif
 
 	if (shell->priv->selected_page == page)
 		return;
@@ -2812,9 +2831,14 @@ rb_shell_select_page (RBShell *shell, RBDisplayPage *page)
 #endif
 
 	/* show page */
-	pagenum = gtk_notebook_page_num (GTK_NOTEBOOK (shell->priv->notebook),
+#if GTK_MAJOR_VERSION >= 4
+	if (page != NULL)
+		gtk_stack_set_visible_child (GTK_STACK (shell->priv->page_container), GTK_WIDGET (page));
+#else
+	pagenum = gtk_notebook_page_num (GTK_NOTEBOOK (shell->priv->page_container),
 					 GTK_WIDGET (page));
-	gtk_notebook_set_current_page (GTK_NOTEBOOK (shell->priv->notebook), pagenum);
+	gtk_notebook_set_current_page (GTK_NOTEBOOK (shell->priv->page_container), pagenum);
+#endif
 
 	g_signal_handlers_block_by_func (shell->priv->display_page_tree,
 					 G_CALLBACK (display_page_selected_cb),

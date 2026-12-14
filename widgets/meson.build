@@ -48,7 +48,7 @@ widgets_sources = files(
 )
 
 if get_option('gtk4')
-  widgets_sources += files('rb-album-view.c', 'rb-now-playing.c')
+  widgets_sources += files('rb-album-view.c', 'rb-alphabet-grid.c', 'rb-media-grid.c', 'rb-now-playing.c')
 endif
 
 
