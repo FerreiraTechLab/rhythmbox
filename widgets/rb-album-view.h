@@ -24,6 +24,8 @@ RhythmDBQueryModel *rb_album_view_create_track_model	(RBAlbumView *view);
 void		rb_album_view_show_album	(RBAlbumView *view, const char *album);
 void		rb_album_view_show_grid		(RBAlbumView *view);
 const char *	rb_album_view_get_album		(RBAlbumView *view);
+void		rb_album_view_set_track_menu	(RBAlbumView *view, GMenuModel *menu);
+GList *		rb_album_view_get_menu_entries	(RBAlbumView *view);
 
 GtkWidget *	rb_album_cover_new		(int size);
 void		rb_album_cover_set_icon		(GtkWidget *cover, const char *icon_name);

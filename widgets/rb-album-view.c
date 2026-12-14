@@ -351,6 +351,9 @@ struct _RBAlbumView
 	GtkWidget *detail_meta;
 	GtkWidget *detail_count;
 	GtkWidget *play_button;
+	GtkWidget *add_button;
+	GMenuModel *track_menu;
+	RhythmDBEntry *menu_entry;
 	GtkWidget *tracks;
 	GtkWidget *tracks_scroll;
 	GtkWidget *body;
@@ -809,8 +812,51 @@ playing_changed_cb (RBShellPlayer *player, gboolean playing, RBAlbumView *view)
 		update_playing (view);
 }
 
+static void
+track_menu_toggled_cb (GtkMenuButton *button, GParamSpec *pspec, RBAlbumView *view)
+{
+	RhythmDBEntry *entry = g_object_get_data (G_OBJECT (button), "rb-entry");
+
+	/* the menu acts on the track it was opened from */
+	if (gtk_menu_button_get_active (button)) {
+		g_clear_pointer (&view->menu_entry, rhythmdb_entry_unref);
+		view->menu_entry = rhythmdb_entry_ref (entry);
+	}
+}
+
+static void
+album_menu_toggled_cb (GtkMenuButton *button, GParamSpec *pspec, RBAlbumView *view)
+{
+	/* the header menu acts on the whole album */
+	if (gtk_menu_button_get_active (button))
+		g_clear_pointer (&view->menu_entry, rhythmdb_entry_unref);
+}
+
+static void
+popup_track_menu (GtkGesture *gesture)
+{
+	GtkWidget *row = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (gesture));
+	GtkWidget *button = g_object_get_data (G_OBJECT (row), "rb-menu-button");
+
+	gtk_gesture_set_state (gesture, GTK_EVENT_SEQUENCE_CLAIMED);
+	if (button != NULL)
+		gtk_menu_button_popup (GTK_MENU_BUTTON (button));
+}
+
+static void
+track_row_right_click_cb (GtkGestureClick *gesture, int n_press, double x, double y, gpointer data)
+{
+	popup_track_menu (GTK_GESTURE (gesture));
+}
+
+static void
+track_row_long_press_cb (GtkGestureLongPress *gesture, double x, double y, gpointer data)
+{
+	popup_track_menu (GTK_GESTURE (gesture));
+}
+
 static GtkWidget *
-track_row_new (RhythmDBEntry *entry, guint position)
+track_row_new (RBAlbumView *view, RhythmDBEntry *entry, guint position)
 {
 	GtkWidget *row = gtk_list_box_row_new ();
 	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 14);
@@ -871,6 +917,32 @@ track_row_new (RhythmDBEntry *entry, guint position)
 	gtk_widget_add_css_class (duration, "numeric");
 	gtk_widget_set_valign (duration, GTK_ALIGN_CENTER);
 	gtk_box_append (GTK_BOX (box), duration);
+
+	if (view->track_menu != NULL) {
+		GtkWidget *menu = gtk_menu_button_new ();
+		GtkGesture *gesture;
+
+		gtk_menu_button_set_icon_name (GTK_MENU_BUTTON (menu), "view-more-symbolic");
+		gtk_menu_button_set_menu_model (GTK_MENU_BUTTON (menu), view->track_menu);
+		gtk_menu_button_set_has_frame (GTK_MENU_BUTTON (menu), FALSE);
+		gtk_widget_add_css_class (menu, "album-track-menu");
+		gtk_widget_set_valign (menu, GTK_ALIGN_CENTER);
+		gtk_widget_set_tooltip_text (menu, _("More options"));
+		g_object_set_data (G_OBJECT (menu), "rb-entry", entry);
+		g_signal_connect (menu, "notify::active", G_CALLBACK (track_menu_toggled_cb), view);
+		gtk_box_append (GTK_BOX (box), menu);
+		g_object_set_data (G_OBJECT (row), "rb-menu-button", menu);
+
+		/* right click, or a long press on touch screens, opens the same menu */
+		gesture = gtk_gesture_click_new ();
+		gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (gesture), GDK_BUTTON_SECONDARY);
+		g_signal_connect (gesture, "pressed", G_CALLBACK (track_row_right_click_cb), NULL);
+		gtk_widget_add_controller (row, GTK_EVENT_CONTROLLER (gesture));
+		gesture = gtk_gesture_long_press_new ();
+		gtk_gesture_single_set_touch_only (GTK_GESTURE_SINGLE (gesture), TRUE);
+		g_signal_connect (gesture, "pressed", G_CALLBACK (track_row_long_press_cb), NULL);
+		gtk_widget_add_controller (row, GTK_EVENT_CONTROLLER (gesture));
+	}
 
 	gtk_list_box_row_set_child (GTK_LIST_BOX_ROW (row), box);
 	g_object_set_data_full (G_OBJECT (row), "rb-entry", rhythmdb_entry_ref (entry),
@@ -936,12 +1008,13 @@ rebuild_tracks (RBAlbumView *view)
 	for (i = 0; i < entries->len; i++) {
 		RhythmDBEntry *entry = g_ptr_array_index (entries, i);
 
-		gtk_list_box_append (GTK_LIST_BOX (view->tracks), track_row_new (entry, i + 1));
+		gtk_list_box_append (GTK_LIST_BOX (view->tracks), track_row_new (view, entry, i + 1));
 		duration += rhythmdb_entry_get_ulong (entry, RHYTHMDB_PROP_DURATION);
 	}
 	count = rhythmdb_compute_status_normal (entries->len, duration, 0, "%d song", "%d songs");
 	gtk_label_set_text (GTK_LABEL (view->detail_count), count);
 	gtk_widget_set_sensitive (view->play_button, entries->len > 0);
+	gtk_widget_set_sensitive (view->add_button, entries->len > 0);
 	g_free (count);
 	g_ptr_array_unref (entries);
 
@@ -1247,6 +1320,17 @@ build_detail_page (RBAlbumView *view)
 	gtk_accessible_update_property (GTK_ACCESSIBLE (view->play_button), GTK_ACCESSIBLE_PROPERTY_LABEL, _("Play"), -1);
 	g_signal_connect (view->play_button, "clicked", G_CALLBACK (play_clicked_cb), view);
 	gtk_box_append (GTK_BOX (actions), view->play_button);
+
+	/* shown once a menu is set, see rb_album_view_set_track_menu () */
+	view->add_button = gtk_menu_button_new ();
+	gtk_menu_button_set_icon_name (GTK_MENU_BUTTON (view->add_button), "list-add-symbolic");
+	gtk_widget_add_css_class (view->add_button, "circular");
+	gtk_widget_add_css_class (view->add_button, "album-add");
+	gtk_widget_set_valign (view->add_button, GTK_ALIGN_CENTER);
+	gtk_widget_set_tooltip_text (view->add_button, _("Add to Playlist"));
+	gtk_widget_set_visible (view->add_button, FALSE);
+	g_signal_connect (view->add_button, "notify::active", G_CALLBACK (album_menu_toggled_cb), view);
+	gtk_box_append (GTK_BOX (actions), view->add_button);
 	gtk_box_append (GTK_BOX (info), actions);
 
 	view->tracks = gtk_list_box_new ();
@@ -1339,6 +1423,8 @@ rb_album_view_dispose (GObject *object)
 	}
 
 	g_clear_object (&view->art_store);
+	g_clear_object (&view->track_menu);
+	g_clear_pointer (&view->menu_entry, rhythmdb_entry_unref);
 	g_clear_object (&view->player);
 	g_clear_object (&view->db);
 	g_clear_object (&view->albums);
@@ -1567,4 +1653,50 @@ const char *
 rb_album_view_get_album (RBAlbumView *view)
 {
 	return view->album;
+}
+
+/**
+ * rb_album_view_set_track_menu:
+ * @view: a #RBAlbumView
+ * @menu: the menu for the album and its tracks
+ *
+ * Sets the menu shown by the "add" button of the album page and by the
+ * menu button of each of its tracks.  Its actions can find what to act on
+ * with rb_album_view_get_menu_entries ().
+ */
+void
+rb_album_view_set_track_menu (RBAlbumView *view, GMenuModel *menu)
+{
+	g_set_object (&view->track_menu, menu);
+	gtk_menu_button_set_menu_model (GTK_MENU_BUTTON (view->add_button), menu);
+	gtk_widget_set_visible (view->add_button, menu != NULL);
+	if (view->album != NULL)
+		rebuild_tracks (view);
+}
+
+/**
+ * rb_album_view_get_menu_entries:
+ * @view: a #RBAlbumView
+ *
+ * Returns the entries the track menu was last opened for: one track, or all
+ * the tracks of the album shown, in album order.
+ *
+ * Return value: (element-type RhythmDBEntry) (transfer full): the entries
+ */
+GList *
+rb_album_view_get_menu_entries (RBAlbumView *view)
+{
+	GList *entries = NULL;
+	GtkWidget *row;
+
+	if (view->menu_entry != NULL)
+		return g_list_prepend (NULL, rhythmdb_entry_ref (view->menu_entry));
+
+	for (row = gtk_widget_get_first_child (view->tracks); row != NULL; row = gtk_widget_get_next_sibling (row)) {
+		RhythmDBEntry *entry = g_object_get_data (G_OBJECT (row), "rb-entry");
+
+		if (entry != NULL)
+			entries = g_list_prepend (entries, rhythmdb_entry_ref (entry));
+	}
+	return g_list_reverse (entries);
 }

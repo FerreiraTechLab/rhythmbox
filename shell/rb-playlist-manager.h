@@ -103,6 +103,8 @@ gboolean		rb_playlist_manager_save_playlists (RBPlaylistManager *mgr,
 RBSource *		rb_playlist_manager_new_playlist (RBPlaylistManager *mgr,
 							  const char *suggested_name,
 							  gboolean automatic);
+void			rb_playlist_manager_add_to_new_playlist (RBPlaylistManager *mgr,
+								 GList *entries);
 RBSource *		rb_playlist_manager_new_playlist_from_selection_data (RBPlaylistManager *mgr,
                                                                               RBDisplayPageDrop *data);
 

@@ -62,6 +62,10 @@
 #include "rb-util.h"
 #include "rb-application.h"
 #include "rb-display-page-menu.h"
+#include "rb-shell.h"
+#ifdef HAVE_LIBADWAITA
+#include <adwaita.h>
+#endif
 
 #define RB_PLAYLIST_MGR_VERSION (xmlChar *) "1.0"
 #define RB_PLAYLIST_MGR_PL (xmlChar *) "rhythmdb-playlists"
@@ -668,6 +672,269 @@ rb_playlist_manager_new_playlist (RBPlaylistManager *mgr,
 	return playlist;
 }
 
+#if GTK_MAJOR_VERSION >= 4
+/* Asks for a playlist name, for creating and renaming playlists.  The sidebar
+ * can't be used for that, as it is hidden on narrow (phone sized) windows.
+ */
+typedef void (*PlaylistNameCallback) (RBPlaylistManager *mgr, const char *name, gpointer data);
+
+typedef struct {
+	RBPlaylistManager *mgr;
+	PlaylistNameCallback callback;
+	gpointer data;
+	GDestroyNotify destroy;
+	GtkWidget *dialog;
+	GtkWidget *entry;
+	GtkWidget *accept;
+	gboolean done;
+} PlaylistNameDialog;
+
+static void
+playlist_name_dialog_free (PlaylistNameDialog *nd)
+{
+	if (nd->destroy != NULL)
+		nd->destroy (nd->data);
+	g_object_unref (nd->mgr);
+	g_free (nd);
+}
+
+static char *
+playlist_name_dialog_get_name (PlaylistNameDialog *nd)
+{
+	char *name = g_strstrip (g_strdup (gtk_editable_get_text (GTK_EDITABLE (nd->entry))));
+
+	if (name[0] == '\0')
+		g_clear_pointer (&name, g_free);
+	return name;
+}
+
+static void
+playlist_name_dialog_finish (PlaylistNameDialog *nd, gboolean accept)
+{
+	char *name;
+
+	if (nd->done)
+		return;
+	nd->done = TRUE;
+
+	name = accept ? playlist_name_dialog_get_name (nd) : NULL;
+	if (name != NULL)
+		nd->callback (nd->mgr, name, nd->data);
+	g_free (name);
+}
+
+static void
+playlist_name_dialog_close (PlaylistNameDialog *nd)
+{
+#ifdef HAVE_LIBADWAITA
+	adw_dialog_force_close (ADW_DIALOG (nd->dialog));
+#else
+	gtk_window_destroy (GTK_WINDOW (nd->dialog));
+#endif
+}
+
+static void
+playlist_name_changed_cb (GtkEditable *editable, PlaylistNameDialog *nd)
+{
+	char *name = playlist_name_dialog_get_name (nd);
+
+#ifdef HAVE_LIBADWAITA
+	adw_alert_dialog_set_response_enabled (ADW_ALERT_DIALOG (nd->dialog), "accept", name != NULL);
+#else
+	gtk_widget_set_sensitive (nd->accept, name != NULL);
+#endif
+	g_free (name);
+}
+
+static void
+playlist_name_activate_cb (GtkEntry *entry, PlaylistNameDialog *nd)
+{
+	char *name = playlist_name_dialog_get_name (nd);
+
+	if (name == NULL)
+		return;
+	g_free (name);
+	playlist_name_dialog_finish (nd, TRUE);
+	playlist_name_dialog_close (nd);
+}
+
+#ifdef HAVE_LIBADWAITA
+static void
+playlist_name_response_cb (AdwAlertDialog *dialog, const char *response, PlaylistNameDialog *nd)
+{
+	playlist_name_dialog_finish (nd, g_strcmp0 (response, "accept") == 0);
+}
+#else
+static void
+playlist_name_accept_cb (GtkButton *button, PlaylistNameDialog *nd)
+{
+	playlist_name_dialog_finish (nd, TRUE);
+	playlist_name_dialog_close (nd);
+}
+
+static void
+playlist_name_cancel_cb (GtkButton *button, PlaylistNameDialog *nd)
+{
+	playlist_name_dialog_close (nd);
+}
+#endif
+
+static void
+show_playlist_name_dialog (RBPlaylistManager *mgr,
+			   const char *heading,
+			   const char *initial,
+			   const char *accept_label,
+			   PlaylistNameCallback callback,
+			   gpointer data,
+			   GDestroyNotify destroy)
+{
+	PlaylistNameDialog *nd = g_new0 (PlaylistNameDialog, 1);
+	GtkWindow *window = NULL;
+
+	nd->mgr = g_object_ref (mgr);
+	nd->callback = callback;
+	nd->data = data;
+	nd->destroy = destroy;
+
+	nd->entry = gtk_entry_new ();
+	gtk_entry_set_placeholder_text (GTK_ENTRY (nd->entry), _("Playlist name"));
+	gtk_editable_set_text (GTK_EDITABLE (nd->entry), initial != NULL ? initial : "");
+	g_signal_connect (nd->entry, "changed", G_CALLBACK (playlist_name_changed_cb), nd);
+	g_signal_connect (nd->entry, "activate", G_CALLBACK (playlist_name_activate_cb), nd);
+
+	g_object_get (mgr->priv->shell, "window", &window, NULL);
+
+#ifdef HAVE_LIBADWAITA
+	nd->dialog = GTK_WIDGET (adw_alert_dialog_new (heading, NULL));
+	adw_alert_dialog_add_responses (ADW_ALERT_DIALOG (nd->dialog),
+					"cancel", _("_Cancel"),
+					"accept", accept_label,
+					NULL);
+	adw_alert_dialog_set_response_appearance (ADW_ALERT_DIALOG (nd->dialog), "accept", ADW_RESPONSE_SUGGESTED);
+	adw_alert_dialog_set_default_response (ADW_ALERT_DIALOG (nd->dialog), "accept");
+	adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (nd->dialog), "cancel");
+	adw_alert_dialog_set_extra_child (ADW_ALERT_DIALOG (nd->dialog), nd->entry);
+	g_signal_connect (nd->dialog, "response", G_CALLBACK (playlist_name_response_cb), nd);
+	g_object_set_data_full (G_OBJECT (nd->dialog), "rb-playlist-name-dialog", nd,
+				(GDestroyNotify) playlist_name_dialog_free);
+	playlist_name_changed_cb (NULL, nd);
+	adw_dialog_set_focus (ADW_DIALOG (nd->dialog), nd->entry);
+	adw_dialog_present (ADW_DIALOG (nd->dialog), GTK_WIDGET (window));
+#else
+	{
+		GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+		GtkWidget *buttons = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
+		GtkWidget *label = gtk_label_new (heading);
+		GtkWidget *cancel = gtk_button_new_with_mnemonic (_("_Cancel"));
+
+		nd->dialog = gtk_window_new ();
+		gtk_window_set_title (GTK_WINDOW (nd->dialog), heading);
+		gtk_window_set_modal (GTK_WINDOW (nd->dialog), TRUE);
+		gtk_window_set_transient_for (GTK_WINDOW (nd->dialog), window);
+		gtk_window_set_resizable (GTK_WINDOW (nd->dialog), FALSE);
+		gtk_window_set_default_size (GTK_WINDOW (nd->dialog), 320, -1);
+
+		gtk_widget_set_margin_start (box, 18);
+		gtk_widget_set_margin_end (box, 18);
+		gtk_widget_set_margin_top (box, 18);
+		gtk_widget_set_margin_bottom (box, 18);
+		gtk_widget_add_css_class (label, "title-4");
+		gtk_box_append (GTK_BOX (box), label);
+		gtk_box_append (GTK_BOX (box), nd->entry);
+
+		nd->accept = gtk_button_new_with_mnemonic (accept_label);
+		gtk_widget_add_css_class (nd->accept, "suggested-action");
+		g_signal_connect (nd->accept, "clicked", G_CALLBACK (playlist_name_accept_cb), nd);
+		g_signal_connect (cancel, "clicked", G_CALLBACK (playlist_name_cancel_cb), nd);
+		gtk_widget_set_halign (buttons, GTK_ALIGN_END);
+		gtk_box_append (GTK_BOX (buttons), cancel);
+		gtk_box_append (GTK_BOX (buttons), nd->accept);
+		gtk_box_append (GTK_BOX (box), buttons);
+
+		gtk_window_set_child (GTK_WINDOW (nd->dialog), box);
+		g_object_set_data_full (G_OBJECT (nd->dialog), "rb-playlist-name-dialog", nd,
+					(GDestroyNotify) playlist_name_dialog_free);
+		playlist_name_changed_cb (NULL, nd);
+		gtk_window_present (GTK_WINDOW (nd->dialog));
+	}
+#endif
+	g_clear_object (&window);
+}
+
+/* like rb_playlist_manager_new_playlist, without starting to edit the name in the sidebar */
+static RBSource *
+create_named_static_playlist (RBPlaylistManager *mgr, const char *name)
+{
+	RBSource *playlist;
+	GSettings *settings = NULL;
+
+	playlist = rb_static_playlist_source_new (mgr->priv->shell, name, NULL, TRUE, RHYTHMDB_ENTRY_TYPE_SONG);
+	/* a new playlist opens on its own track list, without the artist/album browser */
+	g_object_get (playlist, "settings", &settings, NULL);
+	if (settings != NULL) {
+		g_settings_set_boolean (settings, "show-browser", FALSE);
+		g_object_unref (settings);
+	}
+	append_new_playlist_source (mgr, RB_PLAYLIST_SOURCE (playlist));
+	rb_playlist_manager_set_dirty (mgr, TRUE);
+	g_signal_emit (mgr, rb_playlist_manager_signals[PLAYLIST_CREATED], 0, playlist);
+	return playlist;
+}
+
+static void
+new_playlist_named_cb (RBPlaylistManager *mgr, const char *name, gpointer data)
+{
+	RBSource *playlist = create_named_static_playlist (mgr, name);
+
+	rb_shell_activate_source (mgr->priv->shell, playlist, RB_SHELL_ACTIVATION_SELECT, NULL);
+}
+
+static void
+add_to_new_playlist_named_cb (RBPlaylistManager *mgr, const char *name, gpointer data)
+{
+	RBSource *playlist = create_named_static_playlist (mgr, name);
+
+	rb_source_paste (playlist, data);
+}
+
+static void
+free_entry_list (gpointer data)
+{
+	g_list_free_full (data, (GDestroyNotify) rhythmdb_entry_unref);
+}
+
+static void
+rename_playlist_named_cb (RBPlaylistManager *mgr, const char *name, gpointer data)
+{
+	g_object_set (data, "name", name, NULL);
+	rb_playlist_manager_set_dirty (mgr, TRUE);
+}
+#endif
+
+/**
+ * rb_playlist_manager_add_to_new_playlist:
+ * @mgr: the #RBPlaylistManager
+ * @entries: (element-type RhythmDBEntry) (transfer none): the entries to add
+ *
+ * Creates a new static playlist holding @entries.  The user is asked for the
+ * name of the new playlist first.
+ */
+void
+rb_playlist_manager_add_to_new_playlist (RBPlaylistManager *mgr, GList *entries)
+{
+	GList *copy = g_list_copy_deep (entries, (GCopyFunc) rhythmdb_entry_ref, NULL);
+
+#if GTK_MAJOR_VERSION >= 4
+	show_playlist_name_dialog (mgr, _("New Playlist"), NULL, _("C_reate"),
+				   add_to_new_playlist_named_cb, copy, free_entry_list);
+#else
+	RBSource *playlist_source = rb_playlist_manager_new_playlist (mgr, NULL, FALSE);
+
+	rb_source_paste (playlist_source, copy);
+	g_list_free_full (copy, (GDestroyNotify) rhythmdb_entry_unref);
+#endif
+}
+
 static char *
 create_name_from_selection_data (RBPlaylistManager *mgr,
 				 RBDisplayPageDrop *data)
@@ -801,7 +1068,12 @@ rb_playlist_manager_new_playlist_from_selection_data (RBPlaylistManager *mgr,
 static void
 new_playlist_action_cb (GSimpleAction *action, GVariant *parameter, gpointer data)
 {
+#if GTK_MAJOR_VERSION >= 4
+	show_playlist_name_dialog (RB_PLAYLIST_MANAGER (data), _("New Playlist"), NULL, _("C_reate"),
+				   new_playlist_named_cb, NULL, NULL);
+#else
 	rb_playlist_manager_new_playlist (RB_PLAYLIST_MANAGER (data), _("New Playlist"), FALSE);
+#endif
 }
 
 static void
@@ -1033,6 +1305,18 @@ rename_playlist_action_cb (GSimpleAction *action, GVariant *parameter, gpointer 
 
 	rb_debug ("Renaming playlist %p", mgr->priv->selected_source);
 
+#if GTK_MAJOR_VERSION >= 4
+	{
+		char *name = NULL;
+
+		g_object_get (mgr->priv->selected_source, "name", &name, NULL);
+		show_playlist_name_dialog (mgr, _("Rename Playlist"), name, _("_Rename"),
+					   rename_playlist_named_cb,
+					   g_object_ref (mgr->priv->selected_source), g_object_unref);
+		g_free (name);
+		return;
+	}
+#endif
 	g_object_get (mgr->priv->shell, "display-page-tree", &page_tree, NULL);
 	rb_display_page_tree_edit_source_name (page_tree, mgr->priv->selected_source);
 	g_object_unref (page_tree);
@@ -1372,16 +1656,12 @@ add_to_new_playlist_action_cb (GSimpleAction *action, GVariant *parameter, gpoin
 {
 	RBPlaylistManager *mgr = RB_PLAYLIST_MANAGER (data);
 	GList *entries;
-	RBSource *playlist_source;
 
 	rb_debug ("add to new playlist");
 
 	entries = rb_source_copy (mgr->priv->selected_source);
-	playlist_source = rb_playlist_manager_new_playlist (mgr, NULL, FALSE);
-	rb_source_paste (playlist_source, entries);
-
-	g_list_foreach (entries, (GFunc)rhythmdb_entry_unref, NULL);
-	g_list_free (entries);
+	rb_playlist_manager_add_to_new_playlist (mgr, entries);
+	g_list_free_full (entries, (GDestroyNotify) rhythmdb_entry_unref);
 }
 
 static void

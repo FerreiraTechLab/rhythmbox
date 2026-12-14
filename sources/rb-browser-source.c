@@ -68,6 +68,12 @@
 #if GTK_MAJOR_VERSION >= 4
 #include "rb-album-view.h"
 #include "rb-shell-player.h"
+#if GTK_MAJOR_VERSION >= 4
+#include "rb-display-page-group.h"
+#include "rb-display-page-menu.h"
+#include "rb-playlist-manager.h"
+#include "rb-static-playlist-source.h"
+#endif
 #ifdef HAVE_LIBADWAITA
 #include <adwaita.h>
 #endif
@@ -451,6 +457,111 @@ narrow_unapplied_cb (AdwBreakpoint *breakpoint, RBBrowserSource *source)
 }
 #endif
 
+#if GTK_MAJOR_VERSION >= 4
+/* actions of the album page menu: they act on the whole album or on the track
+ * the menu was opened from.
+ */
+static void
+paste_album_entries (RBBrowserSource *source, RBSource *target)
+{
+	GList *entries = rb_album_view_get_menu_entries (source->priv->albums);
+
+	if (target != NULL && entries != NULL)
+		rb_source_paste (target, entries);
+	g_list_free_full (entries, (GDestroyNotify) rhythmdb_entry_unref);
+}
+
+static void
+album_add_to_queue_cb (GSimpleAction *action, GVariant *parameter, RBBrowserSource *source)
+{
+	RBShell *shell = NULL;
+	RBSource *queue = NULL;
+
+	g_object_get (source, "shell", &shell, NULL);
+	g_object_get (shell, "queue-source", &queue, NULL);
+	paste_album_entries (source, queue);
+	g_clear_object (&queue);
+	g_object_unref (shell);
+}
+
+static void
+album_add_to_playlist_cb (GSimpleAction *action, GVariant *parameter, RBBrowserSource *source)
+{
+	RBShell *shell = NULL;
+	RBDisplayPageModel *model = NULL;
+	RBDisplayPage *playlist;
+
+	g_object_get (source, "shell", &shell, NULL);
+	g_object_get (shell, "display-page-model", &model, NULL);
+	playlist = rb_display_page_menu_get_page (model, parameter);
+	if (playlist != NULL) {
+		paste_album_entries (source, RB_SOURCE (playlist));
+		g_object_unref (playlist);
+	}
+	g_object_unref (model);
+	g_object_unref (shell);
+}
+
+static void
+album_add_to_new_playlist_cb (GSimpleAction *action, GVariant *parameter, RBBrowserSource *source)
+{
+	RBShell *shell = NULL;
+	RBPlaylistManager *manager = NULL;
+	GList *entries;
+
+	g_object_get (source, "shell", &shell, NULL);
+	g_object_get (shell, "playlist-manager", &manager, NULL);
+	entries = rb_album_view_get_menu_entries (source->priv->albums);
+	if (entries != NULL)
+		rb_playlist_manager_add_to_new_playlist (manager, entries);
+	g_list_free_full (entries, (GDestroyNotify) rhythmdb_entry_unref);
+	g_object_unref (manager);
+	g_object_unref (shell);
+}
+
+static void
+setup_album_menu (RBBrowserSource *source, RBShell *shell)
+{
+	GActionEntry actions[] = {
+		{ "add-to-queue", (gpointer) album_add_to_queue_cb },
+		{ "add-to-new-playlist", (gpointer) album_add_to_new_playlist_cb },
+		{ "add-to-playlist", (gpointer) album_add_to_playlist_cb, "s" },
+	};
+	GSimpleActionGroup *group = g_simple_action_group_new ();
+	RBDisplayPageModel *model = NULL;
+	GMenuModel *playlists;
+	GMenu *menu = g_menu_new ();
+	GMenu *section = g_menu_new ();
+	GMenu *add = g_menu_new ();
+	GMenu *create = g_menu_new ();
+
+	g_action_map_add_action_entries (G_ACTION_MAP (group), actions, G_N_ELEMENTS (actions), source);
+	gtk_widget_insert_action_group (GTK_WIDGET (source->priv->albums), "album", G_ACTION_GROUP (group));
+	g_object_unref (group);
+
+	g_object_get (shell, "display-page-model", &model, NULL);
+	playlists = rb_display_page_menu_new (model,
+					      RB_DISPLAY_PAGE_GROUP_PLAYLISTS,
+					      RB_TYPE_STATIC_PLAYLIST_SOURCE,
+					      "album.add-to-playlist");
+	g_object_unref (model);
+
+	g_menu_append (create, _("New Playlist…"), "album.add-to-new-playlist");
+	g_menu_append_section (add, NULL, G_MENU_MODEL (create));
+	g_menu_append_section (add, NULL, playlists);
+	g_menu_append (section, _("Add to Queue"), "album.add-to-queue");
+	g_menu_append_submenu (section, _("Add to Playlist"), G_MENU_MODEL (add));
+	g_menu_append_section (menu, NULL, G_MENU_MODEL (section));
+
+	rb_album_view_set_track_menu (source->priv->albums, G_MENU_MODEL (menu));
+	g_object_unref (playlists);
+	g_object_unref (create);
+	g_object_unref (add);
+	g_object_unref (section);
+	g_object_unref (menu);
+}
+#endif
+
 static void
 rb_browser_source_constructed (GObject *object)
 {
@@ -623,6 +734,7 @@ rb_browser_source_constructed (GObject *object)
 	g_signal_connect_object (source->priv->albums, "album-activated", G_CALLBACK (album_activated_cb), source, 0);
 	g_signal_connect_object (source->priv->albums, "back", G_CALLBACK (album_back_cb), source, 0);
 	g_signal_connect_object (source->priv->albums, "entry-activated", G_CALLBACK (album_entry_activated_cb), source, 0);
+	setup_album_menu (source, shell);
 	g_signal_connect_object (source->priv->browser, "notify::input-model", G_CALLBACK (browser_input_model_cb), source, 0);
 
 	source->priv->view_stack = gtk_stack_new ();

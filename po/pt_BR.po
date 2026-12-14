@@ -4833,6 +4833,21 @@ msgstr "Mostrar o que está tocando"
 msgid "Repeat"
 msgstr "Repetir"
 
+msgid "Playlist name"
+msgstr "Nome da lista de reprodução"
+
+msgid "New Playlist…"
+msgstr "Nova lista de reprodução…"
+
+msgid "Rename Playlist"
+msgstr "Renomear lista de reprodução"
+
+msgid "C_reate"
+msgstr "C_riar"
+
+msgid "More options"
+msgstr "Mais opções"
+
 msgid "Smart playlist"
 msgstr "Lista inteligente"
 
